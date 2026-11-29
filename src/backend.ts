@@ -94,6 +94,50 @@ export async function pullEquipment(
   }
 }
 
+export interface Region {
+  id: number;
+  name: string;
+}
+export interface MarketOrder {
+  price: number;
+  qty: number;
+  claim: string;
+  regionId: number;
+  region: string;
+  owner: string;
+}
+export interface MarketData {
+  id: string;
+  name: string;
+  tier: number;
+  sell: MarketOrder[];
+  buy: MarketOrder[];
+  updated: number | null;
+}
+
+/** List of market regions. */
+export async function fetchRegions(): Promise<Region[]> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}api/market?regions=1`);
+    if (!res.ok) return [];
+    const d = (await res.json()) as { regions?: Region[] };
+    return d.regions ?? [];
+  } catch {
+    return [];
+  }
+}
+
+/** Buy/sell orders for an item (numeric id), across all regions. */
+export async function fetchMarket(itemId: string): Promise<MarketData | null> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}api/market?item=${encodeURIComponent(itemId)}`);
+    if (!res.ok) return null;
+    return (await res.json()) as MarketData;
+  } catch {
+    return null;
+  }
+}
+
 export interface PlayerSkill {
   name: string;
   level: number;

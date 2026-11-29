@@ -21,8 +21,9 @@ import { GearTab } from "./components/GearTab";
 import { CalcTab } from "./components/CalcTab";
 import { QuickTab } from "./components/QuickTab";
 import { GatherTab } from "./components/GatherTab";
+import { MarketTab } from "./components/MarketTab";
 
-type Tab = "planner" | "quick" | "cooking" | "upgrade" | "gear" | "calc" | "gather";
+type Tab = "planner" | "quick" | "cooking" | "upgrade" | "gear" | "calc" | "gather" | "market";
 
 export default function App() {
   const [data, setData] = useState<GameData | null>(null);
@@ -252,8 +253,10 @@ export default function App() {
         <GearTab data={data} storage={useStorage ? storage : null} onRefresh={refreshStorage} />
       ) : tab === "calc" ? (
         <CalcTab data={data} />
-      ) : (
+      ) : tab === "gather" ? (
         <GatherTab data={data} />
+      ) : (
+        <MarketTab data={data} />
       )}
 
       <Footer data={data} />
@@ -300,6 +303,9 @@ function Header({
         </button>
         <button className={tab === "gather" ? "tab active" : "tab"} onClick={() => setTab("gather")}>
           Gathering
+        </button>
+        <button className={tab === "market" ? "tab active" : "tab"} onClick={() => setTab("market")}>
+          Market
         </button>
       </nav>
       {data && <span className="data-ver">data {data.sourceCommit}</span>}

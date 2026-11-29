@@ -534,6 +534,32 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .calc-note { font-size: 12.5px; color: var(--muted); line-height: 1.6; margin-top: 12px; }
 .calc-note b { color: var(--text); font-weight: 600; }
 
+/* Market tracker */
+.market-bulk { margin: 14px 0 6px; }
+.market-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.market-row { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.mr-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.mr-head:hover { background: var(--panel); }
+.mr-chev { color: var(--muted); width: 10px; font-size: 11px; }
+.mr-name { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.mr-price { display: inline-flex; flex-direction: column; align-items: flex-end; font: 700 15px var(--mono); min-width: 70px; }
+.mr-price em { font: 10px var(--mono); font-style: normal; color: var(--muted); font-weight: 400; }
+.mr-price.sell { color: #e0a06f; }
+.mr-price.buy { color: #8fe0ad; }
+.mr-x { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 17px; line-height: 1; padding: 0 2px; }
+.mr-x:hover { color: var(--danger); }
+.mr-body { padding: 4px 14px 14px; border-top: 1px solid var(--line); }
+.mr-spread { margin: 8px 0; }
+.mr-orders { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.mr-col-h { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 5px; }
+.mr-col-h.sell { color: #e0a06f; }
+.mr-col-h.buy { color: #8fe0ad; }
+.mr-order { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; font-size: 12.5px; }
+.mr-o-price { font: 600 12.5px var(--mono); color: var(--text); min-width: 56px; text-align: right; }
+.mr-o-qty { font: 11px var(--mono); color: var(--muted); }
+.mr-o-claim { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 560px) { .mr-orders { grid-template-columns: 1fr; } }
+
 /* footer */
 .footer {
   margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line);
