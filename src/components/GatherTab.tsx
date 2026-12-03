@@ -62,14 +62,86 @@ interface Timer {
 const uid = () => Math.random().toString(36).slice(2, 9);
 const SWING_LS = "bitforge:gswing";
 const TIMERS_LS = "bitforge:gtimers";
+const PROFILES_LS = "bitforge:gprofiles";
+const ACTIVE_LS = "bitforge:gprofile";
+
+interface Profile {
+  id: string;
+  name: string;
+  dmg: string;
+  swing: string;
+  stamina: string;
+  stamPer: string;
+  regen: string;
+}
+const newProfile = (name: string, base?: Partial<Profile>): Profile => ({
+  id: uid(),
+  name,
+  dmg: base?.dmg ?? "500",
+  swing: base?.swing ?? "1.6",
+  stamina: base?.stamina ?? "300",
+  stamPer: base?.stamPer ?? "0.75",
+  regen: base?.regen ?? "0",
+});
+function loadProfiles(): Profile[] {
+  try {
+    const r = localStorage.getItem(PROFILES_LS);
+    if (r) {
+      const v = JSON.parse(r) as Profile[];
+      if (Array.isArray(v) && v.length) return v;
+    }
+    const sw = localStorage.getItem(SWING_LS); // migrate old single setup
+    if (sw) return [newProfile("Default", JSON.parse(sw))];
+  } catch {
+    /* ignore */
+  }
+  return [newProfile("Default")];
+}
 
 export function GatherTab({ data }: { data: GameData }) {
   const nodes = data.nodes ?? [];
-  const [dmg, setDmg] = useState("500");
-  const [swing, setSwing] = useState("1.6");
-  const [stamina, setStamina] = useState("300");
-  const [stamPer, setStamPer] = useState("0.75");
-  const [regen, setRegen] = useState("0");
+  const [profiles, setProfiles] = useState<Profile[]>(loadProfiles);
+  const [activeId, setActiveId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_LS) || "";
+    } catch {
+      return "";
+    }
+  });
+  const active = profiles.find((p) => p.id === activeId) ?? profiles[0];
+  const { dmg, swing, stamina, stamPer, regen } = active;
+  useEffect(() => {
+    try {
+      localStorage.setItem(PROFILES_LS, JSON.stringify(profiles));
+    } catch {
+      /* ignore */
+    }
+  }, [profiles]);
+  function setActive(id: string) {
+    setActiveId(id);
+    try {
+      localStorage.setItem(ACTIVE_LS, id);
+    } catch {
+      /* ignore */
+    }
+  }
+  function updateProfile(patch: Partial<Profile>) {
+    setProfiles((ps) => ps.map((p) => (p.id === active.id ? { ...p, ...patch } : p)));
+  }
+  function addProfile() {
+    const p = newProfile(`Profile ${profiles.length + 1}`, active);
+    setProfiles((ps) => [...ps, p]);
+    setActive(p.id);
+  }
+  function removeProfile(id: string) {
+    setProfiles((ps) => {
+      const next = ps.filter((p) => p.id !== id);
+      const list = next.length ? next : [newProfile("Default")];
+      if (id === active.id) setActive(list[0].id);
+      return list;
+    });
+  }
+
   const [timers, setTimers] = useState<Timer[]>([{ id: uid(), label: "", kind: "active", hp: "12000" }]);
   const [q, setQ] = useState("");
   const [pq, setPq] = useState("");
@@ -117,18 +189,9 @@ export function GatherTab({ data }: { data: GameData }) {
     }
   }
 
-  // Load persisted swing + timers.
+  // Load persisted timers (profiles load in their own initializer).
   useEffect(() => {
     try {
-      const sw = localStorage.getItem(SWING_LS);
-      if (sw) {
-        const o = JSON.parse(sw) as { dmg?: string; swing?: string; stamina?: string; stamPer?: string; regen?: string };
-        if (o.dmg) setDmg(o.dmg);
-        if (o.swing) setSwing(o.swing);
-        if (o.stamina) setStamina(o.stamina);
-        if (o.stamPer) setStamPer(o.stamPer);
-        if (o.regen) setRegen(o.regen);
-      }
       const t = localStorage.getItem(TIMERS_LS);
       if (t) {
         const arr = JSON.parse(t) as Timer[];
@@ -138,13 +201,6 @@ export function GatherTab({ data }: { data: GameData }) {
       /* ignore */
     }
   }, []);
-  useEffect(() => {
-    try {
-      localStorage.setItem(SWING_LS, JSON.stringify({ dmg, swing, stamina, stamPer, regen }));
-    } catch {
-      /* ignore */
-    }
-  }, [dmg, swing, stamina, stamPer, regen]);
   function persistTimers(next: Timer[]) {
     setTimers(next);
     try {
@@ -194,14 +250,36 @@ export function GatherTab({ data }: { data: GameData }) {
           as you like — pull a node's HP, or pick a passive process and set a quantity.
         </p>
 
+        <div className="profile-bar">
+          {profiles.map((p) => (
+            <span key={p.id} className={p.id === active.id ? "profile-chip on" : "profile-chip"}>
+              <input
+                className="profile-name"
+                value={p.name}
+                onFocus={() => setActive(p.id)}
+                onClick={() => setActive(p.id)}
+                onChange={(e) => setProfiles((ps) => ps.map((x) => (x.id === p.id ? { ...x, name: e.target.value } : x)))}
+              />
+              {profiles.length > 1 && (
+                <button className="profile-x" onClick={() => removeProfile(p.id)} title="Delete profile">
+                  ×
+                </button>
+              )}
+            </span>
+          ))}
+          <button className="profile-add" onClick={addProfile} title="New profile (copies current)">
+            + Profile
+          </button>
+        </div>
+
         <div className="gather-inputs">
           <label>
             <span>Damage / swing</span>
-            <input className="calc-in" inputMode="numeric" value={dmg} onChange={(e) => setDmg(e.target.value)} />
+            <input className="calc-in" inputMode="numeric" value={dmg} onChange={(e) => updateProfile({ dmg: e.target.value })} />
           </label>
           <label>
             <span>Swing time (sec)</span>
-            <input className="calc-in" inputMode="decimal" value={swing} onChange={(e) => setSwing(e.target.value)} />
+            <input className="calc-in" inputMode="decimal" value={swing} onChange={(e) => updateProfile({ swing: e.target.value })} />
           </label>
         </div>
 
@@ -210,9 +288,9 @@ export function GatherTab({ data }: { data: GameData }) {
           stamPer={stamPer}
           regen={regen}
           swing={swing}
-          onStamina={setStamina}
-          onStamPer={setStamPer}
-          onRegen={setRegen}
+          onStamina={(v) => updateProfile({ stamina: v })}
+          onStamPer={(v) => updateProfile({ stamPer: v })}
+          onRegen={(v) => updateProfile({ regen: v })}
         />
 
         <div className="calc-lookup" style={{ marginTop: 14 }}>
