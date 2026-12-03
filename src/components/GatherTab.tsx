@@ -422,31 +422,59 @@ function TiredTimer({
   // Regen only applies while resting: how long to refill from empty.
   const recover = reg > 0 ? pool / reg : null;
 
-  const [remaining, setRemaining] = useState<number | null>(null);
-  const [running, setRunning] = useState(false);
+  // Phases: gather (draining) -> rest (recovering) -> ready; or just tired if no regen.
+  type Phase = "idle" | "gather" | "rest" | "tired" | "ready";
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [paused, setPaused] = useState(false);
+  const [remaining, setRemaining] = useState(0);
   const endRef = useRef(0);
+  const live = (phase === "gather" || phase === "rest") && !paused;
   useEffect(() => {
-    if (!running) return;
+    if (!live) return;
     const id = setInterval(() => {
       const left = (endRef.current - Date.now()) / 1000;
-      if (left <= 0) {
+      if (left > 0) {
+        setRemaining(left);
+        return;
+      }
+      beep();
+      if (phase === "gather" && recover != null && recover > 0) {
+        endRef.current = Date.now() + recover * 1000;
+        setRemaining(recover);
+        setPhase("rest"); // auto-roll into recovery
+      } else {
         setRemaining(0);
-        setRunning(false);
-        beep();
-      } else setRemaining(left);
+        setPhase(phase === "gather" ? "tired" : "ready");
+      }
     }, 100);
     return () => clearInterval(id);
-  }, [running]);
+  }, [live, phase, recover]);
+
   const canRun = duration > 0;
   function start() {
+    if (phase === "gather" || phase === "rest") return;
+    if (paused && remaining > 0) {
+      endRef.current = Date.now() + remaining * 1000; // resume where we paused
+      setPaused(false);
+      return;
+    }
     if (!canRun) return;
     endRef.current = Date.now() + duration * 1000;
     setRemaining(duration);
-    setRunning(true);
+    setPaused(false);
+    setPhase("gather");
+  }
+  function reset() {
+    setPaused(false);
+    setPhase("idle");
+    setRemaining(0);
   }
 
+  const display =
+    phase === "tired" ? "Tired 😴" : phase === "ready" ? "Ready 💪" : clock(phase === "idle" ? duration : remaining);
+
   return (
-    <div className={`tired-panel${remaining === 0 ? " done" : ""}`}>
+    <div className={`tired-panel${phase === "tired" ? " done" : ""}${phase === "ready" ? " ready" : ""}`}>
       <div className="tired-inputs">
         <label>
           <span>Stamina</span>
@@ -459,31 +487,29 @@ function TiredTimer({
       </div>
       <div className="tired-out">
         <div className="tired-meta">
-          <b>{swings.toLocaleString()}</b> swings · tired in <b>{fmt(duration)}</b>
-          {recover != null && (
-            <span className="tired-sustain"> · recover in {fmt(recover)}</span>
+          {phase === "rest" ? (
+            <span className="tired-rest">resting — recover in</span>
+          ) : (
+            <>
+              <b>{swings.toLocaleString()}</b> swings · tired in <b>{fmt(duration)}</b>
+              {recover != null && <span className="tired-sustain"> · recover in {fmt(recover)}</span>}
+            </>
           )}
         </div>
-        <div className={`tired-display${remaining === 0 ? " done" : ""}`}>
-          {remaining === 0 ? "Tired 😴" : clock(remaining ?? duration)}
+        <div className={`tired-display${phase === "tired" ? " done" : ""}${phase === "rest" ? " rest" : ""}${phase === "ready" ? " ready" : ""}`}>
+          {display}
         </div>
         <div className="tc-controls">
-          {!running ? (
-            <button className="btn primary small" disabled={!canRun} onClick={start}>
-              {remaining != null && remaining > 0 ? "Resume" : "Start"}
-            </button>
-          ) : (
-            <button className="btn small" onClick={() => setRunning(false)}>
+          {live ? (
+            <button className="btn small" onClick={() => setPaused(true)}>
               Pause
             </button>
+          ) : (
+            <button className="btn primary small" disabled={!canRun} onClick={start}>
+              {paused && remaining > 0 ? "Resume" : "Start"}
+            </button>
           )}
-          <button
-            className="btn ghost small"
-            onClick={() => {
-              setRunning(false);
-              setRemaining(null);
-            }}
-          >
+          <button className="btn ghost small" onClick={reset}>
             Reset
           </button>
         </div>

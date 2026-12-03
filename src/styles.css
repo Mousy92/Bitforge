@@ -516,8 +516,12 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .tired-meta { font: 12.5px var(--mono); color: var(--muted); }
 .tired-meta b { color: var(--text); }
 .tired-sustain { color: var(--green); }
+.tired-rest { color: var(--blue); }
+.tired-panel.ready { border-color: var(--green); }
 .tired-display { font: 700 30px var(--mono); color: var(--green); min-width: 90px; text-align: center; }
+.tired-display.rest { color: var(--blue); }
 .tired-display.done { color: var(--amber); font-size: 22px; }
+.tired-display.ready { color: var(--green); font-size: 22px; }
 .timer-bulk { display: flex; gap: 8px; margin-top: 16px; }
 .timer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
 .timer-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 9px; }
