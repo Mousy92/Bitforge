@@ -47,6 +47,7 @@ export function MarketTab({ data }: { data: GameData }) {
   const [cells, setCells] = useState<Record<string, Cell>>({});
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tierFilter, setTierFilter] = useState<number | null>(null);
 
   useEffect(() => {
     fetchRegions().then(setRegions);
@@ -100,6 +101,7 @@ export function MarketTab({ data }: { data: GameData }) {
     const out: { id: string; name: string; tier: number }[] = [];
     for (const [key, it] of Object.entries(data.items)) {
       if (it.tag === "Package") continue;
+      if (tierFilter != null && it.t !== tierFilter) continue;
       if (!it.n.toLowerCase().includes(term)) continue;
       out.push({ id: key.slice(1), name: it.n, tier: it.t });
     }
@@ -109,7 +111,9 @@ export function MarketTab({ data }: { data: GameData }) {
       const bs = b.name.toLowerCase().startsWith(term) ? 0 : 1;
       return as - bs || a.name.localeCompare(b.name);
     });
-  }, [q, data]);
+  }, [q, data, tierFilter]);
+
+  const shownWatch = tierFilter == null ? watch : watch.filter((w) => w.tier === tierFilter);
 
   const regionName = region === 0 ? "all regions" : regions.find((r) => r.id === region)?.name ?? "region";
 
@@ -138,6 +142,22 @@ export function MarketTab({ data }: { data: GameData }) {
           </a>{" "}
           market orders. Prices are in hexcoin.
         </p>
+
+        <div className="tier-row" style={{ marginBottom: 10 }}>
+          <span>Tier</span>
+          <button className={tierFilter === null ? "tchip on" : "tchip"} onClick={() => setTierFilter(null)}>
+            Any
+          </button>
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((t) => (
+            <button
+              key={t}
+              className={tierFilter === t ? "tchip on" : "tchip"}
+              onClick={() => setTierFilter(tierFilter === t ? null : t)}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
 
         <div className="calc-lookup">
           <input
@@ -179,9 +199,13 @@ export function MarketTab({ data }: { data: GameData }) {
             Add items above to start tracking their market prices. Switch region any time — prices
             update to that region's orders.
           </p>
+        ) : shownWatch.length === 0 ? (
+          <p className="calc-note" style={{ marginTop: 16 }}>
+            No watched items at tier {tierFilter}. Clear the tier filter to see the rest.
+          </p>
         ) : (
           <div className="market-list">
-            {watch.map((w) => (
+            {shownWatch.map((w) => (
               <MarketRow
                 key={w.id}
                 w={w}
