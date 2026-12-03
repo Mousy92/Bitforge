@@ -102,9 +102,13 @@ export function MarketTab({ data }: { data: GameData }) {
       if (it.tag === "Package") continue;
       if (!it.n.toLowerCase().includes(term)) continue;
       out.push({ id: key.slice(1), name: it.n, tier: it.t });
-      if (out.length > 40) break;
     }
-    return out.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 12);
+    // name-start matches first, then alphabetical; the dropdown scrolls.
+    return out.sort((a, b) => {
+      const as = a.name.toLowerCase().startsWith(term) ? 0 : 1;
+      const bs = b.name.toLowerCase().startsWith(term) ? 0 : 1;
+      return as - bs || a.name.localeCompare(b.name);
+    });
   }, [q, data]);
 
   const regionName = region === 0 ? "all regions" : regions.find((r) => r.id === region)?.name ?? "region";
@@ -144,7 +148,10 @@ export function MarketTab({ data }: { data: GameData }) {
           />
           {results.length > 0 && (
             <ul className="calc-lookup-results">
-              {results.map((r) => (
+              {results.length > 80 && (
+                <li className="cl-count">{results.length} matches — scroll, or refine your search</li>
+              )}
+              {results.slice(0, 120).map((r) => (
                 <li key={r.id}>
                   <button onClick={() => addItem(r.id, r.name, r.tier)}>
                     <span className="cl-name">
