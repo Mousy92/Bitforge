@@ -67,6 +67,9 @@ export function GatherTab({ data }: { data: GameData }) {
   const nodes = data.nodes ?? [];
   const [dmg, setDmg] = useState("500");
   const [swing, setSwing] = useState("1.6");
+  const [stamina, setStamina] = useState("300");
+  const [stamPer, setStamPer] = useState("0.75");
+  const [regen, setRegen] = useState("0");
   const [timers, setTimers] = useState<Timer[]>([{ id: uid(), label: "", kind: "active", hp: "12000" }]);
   const [q, setQ] = useState("");
   const [pq, setPq] = useState("");
@@ -119,9 +122,12 @@ export function GatherTab({ data }: { data: GameData }) {
     try {
       const sw = localStorage.getItem(SWING_LS);
       if (sw) {
-        const o = JSON.parse(sw) as { dmg?: string; swing?: string };
+        const o = JSON.parse(sw) as { dmg?: string; swing?: string; stamina?: string; stamPer?: string; regen?: string };
         if (o.dmg) setDmg(o.dmg);
         if (o.swing) setSwing(o.swing);
+        if (o.stamina) setStamina(o.stamina);
+        if (o.stamPer) setStamPer(o.stamPer);
+        if (o.regen) setRegen(o.regen);
       }
       const t = localStorage.getItem(TIMERS_LS);
       if (t) {
@@ -134,11 +140,11 @@ export function GatherTab({ data }: { data: GameData }) {
   }, []);
   useEffect(() => {
     try {
-      localStorage.setItem(SWING_LS, JSON.stringify({ dmg, swing }));
+      localStorage.setItem(SWING_LS, JSON.stringify({ dmg, swing, stamina, stamPer, regen }));
     } catch {
       /* ignore */
     }
-  }, [dmg, swing]);
+  }, [dmg, swing, stamina, stamPer, regen]);
   function persistTimers(next: Timer[]) {
     setTimers(next);
     try {
@@ -198,6 +204,16 @@ export function GatherTab({ data }: { data: GameData }) {
             <input className="calc-in" inputMode="decimal" value={swing} onChange={(e) => setSwing(e.target.value)} />
           </label>
         </div>
+
+        <TiredTimer
+          stamina={stamina}
+          stamPer={stamPer}
+          regen={regen}
+          swing={swing}
+          onStamina={setStamina}
+          onStamPer={setStamPer}
+          onRegen={setRegen}
+        />
 
         <div className="calc-lookup" style={{ marginTop: 14 }}>
           <input
@@ -305,6 +321,110 @@ export function GatherTab({ data }: { data: GameData }) {
         </p>
       </div>
     </main>
+  );
+}
+
+function TiredTimer({
+  stamina,
+  stamPer,
+  regen,
+  swing,
+  onStamina,
+  onStamPer,
+  onRegen,
+}: {
+  stamina: string;
+  stamPer: string;
+  regen: string;
+  swing: string;
+  onStamina: (v: string) => void;
+  onStamPer: (v: string) => void;
+  onRegen: (v: string) => void;
+}) {
+  const S = num(swing);
+  const pool = num(stamina);
+  const cost = num(stamPer);
+  const reg = num(regen);
+  // Net stamina spent per swing (regen replaces some over the swing interval).
+  const netPerSwing = cost - reg * S;
+  const sustain = netPerSwing <= 0 && cost > 0; // regen keeps up — never tired
+  const swings = netPerSwing > 0 ? Math.floor(pool / netPerSwing) : 0;
+  const duration = swings * S; // seconds until tired
+
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const [running, setRunning] = useState(false);
+  const endRef = useRef(0);
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => {
+      const left = (endRef.current - Date.now()) / 1000;
+      if (left <= 0) {
+        setRemaining(0);
+        setRunning(false);
+        beep();
+      } else setRemaining(left);
+    }, 100);
+    return () => clearInterval(id);
+  }, [running]);
+  const canRun = duration > 0 && !sustain;
+  function start() {
+    if (!canRun) return;
+    endRef.current = Date.now() + duration * 1000;
+    setRemaining(duration);
+    setRunning(true);
+  }
+
+  return (
+    <div className={`tired-panel${remaining === 0 ? " done" : ""}`}>
+      <div className="tired-inputs">
+        <label>
+          <span>Stamina</span>
+          <input className="calc-in" inputMode="numeric" value={stamina} onChange={(e) => onStamina(e.target.value)} />
+        </label>
+        <label>
+          <span>Stamina / swing</span>
+          <input className="calc-in" inputMode="decimal" value={stamPer} onChange={(e) => onStamPer(e.target.value)} />
+        </label>
+        <label>
+          <span>Regen / sec</span>
+          <input className="calc-in" inputMode="decimal" value={regen} onChange={(e) => onRegen(e.target.value)} />
+        </label>
+      </div>
+      <div className="tired-out">
+        <div className="tired-meta">
+          {sustain ? (
+            <span className="tired-sustain">💪 Regen keeps up — you won't tire</span>
+          ) : (
+            <>
+              <b>{swings.toLocaleString()}</b> swings · tired in <b>{fmt(duration)}</b>
+            </>
+          )}
+        </div>
+        <div className={`tired-display${remaining === 0 ? " done" : ""}`}>
+          {remaining === 0 ? "Tired 😴" : clock(remaining ?? duration)}
+        </div>
+        <div className="tc-controls">
+          {!running ? (
+            <button className="btn primary small" disabled={!canRun} onClick={start}>
+              {remaining != null && remaining > 0 ? "Resume" : "Start"}
+            </button>
+          ) : (
+            <button className="btn small" onClick={() => setRunning(false)}>
+              Pause
+            </button>
+          )}
+          <button
+            className="btn ghost small"
+            onClick={() => {
+              setRunning(false);
+              setRemaining(null);
+            }}
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
