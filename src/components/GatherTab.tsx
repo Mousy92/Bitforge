@@ -109,7 +109,7 @@ export function GatherTab({ data }: { data: GameData }) {
     }
   });
   const active = profiles.find((p) => p.id === activeId) ?? profiles[0];
-  const { dmg, swing, stamina, stamPer, regen } = active;
+  const { dmg, swing, stamina, regen } = active;
   useEffect(() => {
     try {
       localStorage.setItem(PROFILES_LS, JSON.stringify(profiles));
@@ -285,11 +285,9 @@ export function GatherTab({ data }: { data: GameData }) {
 
         <TiredTimer
           stamina={stamina}
-          stamPer={stamPer}
           regen={regen}
           swing={swing}
           onStamina={(v) => updateProfile({ stamina: v })}
-          onStamPer={(v) => updateProfile({ stamPer: v })}
           onRegen={(v) => updateProfile({ regen: v })}
         />
 
@@ -404,28 +402,23 @@ export function GatherTab({ data }: { data: GameData }) {
 
 function TiredTimer({
   stamina,
-  stamPer,
   regen,
   swing,
   onStamina,
-  onStamPer,
   onRegen,
 }: {
   stamina: string;
-  stamPer: string;
   regen: string;
   swing: string;
   onStamina: (v: string) => void;
-  onStamPer: (v: string) => void;
   onRegen: (v: string) => void;
 }) {
   const S = num(swing);
   const pool = num(stamina);
-  const cost = num(stamPer);
   const reg = num(regen);
-  // Net stamina spent per swing (regen replaces some over the swing interval).
-  const netPerSwing = cost - reg * S;
-  const sustain = netPerSwing <= 0 && cost > 0; // regen keeps up — never tired
+  // One stamina per swing; regen replaces some over each swing interval.
+  const netPerSwing = 1 - reg * S;
+  const sustain = netPerSwing <= 0; // regen keeps up — never tired
   const swings = netPerSwing > 0 ? Math.floor(pool / netPerSwing) : 0;
   const duration = swings * S; // seconds until tired
 
@@ -458,10 +451,6 @@ function TiredTimer({
         <label>
           <span>Stamina</span>
           <input className="calc-in" inputMode="numeric" value={stamina} onChange={(e) => onStamina(e.target.value)} />
-        </label>
-        <label>
-          <span>Stamina / swing</span>
-          <input className="calc-in" inputMode="decimal" value={stamPer} onChange={(e) => onStamPer(e.target.value)} />
         </label>
         <label>
           <span>Regen / sec</span>
