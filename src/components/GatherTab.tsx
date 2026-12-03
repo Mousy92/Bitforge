@@ -416,11 +416,11 @@ function TiredTimer({
   const S = num(swing);
   const pool = num(stamina);
   const reg = num(regen);
-  // One stamina per swing; regen replaces some over each swing interval.
-  const netPerSwing = 1 - reg * S;
-  const sustain = netPerSwing <= 0; // regen keeps up — never tired
-  const swings = netPerSwing > 0 ? Math.floor(pool / netPerSwing) : 0;
+  // Stamina doesn't regen while you're gathering — 1 per swing, no offset.
+  const swings = Math.floor(pool);
   const duration = swings * S; // seconds until tired
+  // Regen only applies while resting: how long to refill from empty.
+  const recover = reg > 0 ? pool / reg : null;
 
   const [remaining, setRemaining] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
@@ -437,7 +437,7 @@ function TiredTimer({
     }, 100);
     return () => clearInterval(id);
   }, [running]);
-  const canRun = duration > 0 && !sustain;
+  const canRun = duration > 0;
   function start() {
     if (!canRun) return;
     endRef.current = Date.now() + duration * 1000;
@@ -453,18 +453,15 @@ function TiredTimer({
           <input className="calc-in" inputMode="numeric" value={stamina} onChange={(e) => onStamina(e.target.value)} />
         </label>
         <label>
-          <span>Regen / sec</span>
+          <span>Regen / sec (resting)</span>
           <input className="calc-in" inputMode="decimal" value={regen} onChange={(e) => onRegen(e.target.value)} />
         </label>
       </div>
       <div className="tired-out">
         <div className="tired-meta">
-          {sustain ? (
-            <span className="tired-sustain">💪 Regen keeps up — you won't tire</span>
-          ) : (
-            <>
-              <b>{swings.toLocaleString()}</b> swings · tired in <b>{fmt(duration)}</b>
-            </>
+          <b>{swings.toLocaleString()}</b> swings · tired in <b>{fmt(duration)}</b>
+          {recover != null && (
+            <span className="tired-sustain"> · recover in {fmt(recover)}</span>
           )}
         </div>
         <div className={`tired-display${remaining === 0 ? " done" : ""}`}>
