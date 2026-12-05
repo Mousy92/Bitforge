@@ -484,6 +484,15 @@ function addDrop(key, chance, qty, source) {
   if (!(chance > 0 && chance < 0.999)) return; // RNG only (skip guaranteed)
   (drops[key] ||= []).push({ chance: Math.round(chance * 1e4) / 1e4, qty: qty || 1, source });
 }
+// A list is often shared and named after one fish, but reached via several token
+// items ("Greenhorn Dolo Products", …) — the thing you actually get and process.
+// Attribute drop sources to those token names so you can find the fish you catch.
+const listToTokens = new Map();
+for (const it of itemDesc) {
+  if (!it.item_list_id || / Experiment$/.test(it.name)) continue;
+  if (!listToTokens.has(it.item_list_id)) listToTokens.set(it.item_list_id, []);
+  listToTokens.get(it.item_list_id).push(it.name);
+}
 for (const L of itemListDesc) {
   const poss = L.possibilities || [];
   // Chance an item appears across the roll = sum of the probabilities of the
@@ -500,7 +509,9 @@ for (const L of itemListDesc) {
       agg.set(key, cur);
     }
   }
-  for (const [key, v] of agg) addDrop(key, v.chance, v.qty, L.name);
+  const tokens = listToTokens.get(L.id) || [];
+  const sources = tokens.length ? tokens : [L.name];
+  for (const [key, v] of agg) for (const src of sources) addDrop(key, v.chance, v.qty, src);
 }
 for (const r of extractionRecipes) {
   for (const s of r.extracted_item_stacks || []) {
@@ -511,7 +522,15 @@ for (const r of extractionRecipes) {
   }
 }
 // Keep the strongest few sources per item.
-for (const k in drops) drops[k] = drops[k].sort((a, b) => b.chance - a.chance).slice(0, 4);
+// Dedupe by source (keep the highest chance for each), strongest first, keep many.
+for (const k in drops) {
+  const bySrc = new Map();
+  for (const s of drops[k]) {
+    const ex = bySrc.get(s.source);
+    if (!ex || s.chance > ex.chance) bySrc.set(s.source, s);
+  }
+  drops[k] = [...bySrc.values()].sort((a, b) => b.chance - a.chance).slice(0, 40);
+}
 
 // ---- drop inverted recipes on gatherable resources --------------------------
 // Natural resources you gather (sap, berries, flowers, sand, logs…) sometimes
