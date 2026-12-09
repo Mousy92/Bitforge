@@ -60,13 +60,27 @@ export function CookingTab({ data }: { data: GameData }) {
     for (const f of foods) for (const b of f.buffs) for (const [lbl] of b.stats) set.add(lbl);
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [foods]);
+  // Profession groups: "mining" covers Mining Power/Speed/Crit so one pick finds
+  // every mining food (the game shows these under one umbrella).
+  const PROFS = [
+    "Mining", "Forestry", "Foraging", "Fishing", "Hunting", "Farming", "Carpentry",
+    "Masonry", "Smithing", "Leatherworking", "Tailoring", "Scholar", "Construction", "Building",
+  ];
+  const professions = useMemo(
+    () => PROFS.filter((p) => buffLabels.some((l) => l.startsWith(p + " "))),
+    [buffLabels]
+  );
+  // Does a stat label match the selected filter (a "prof:X" group, or an exact label)?
+  function matchBuff(lbl: string, sel: string): boolean {
+    return sel.startsWith("prof:") ? lbl.startsWith(sel.slice(5) + " ") : lbl === sel;
+  }
 
-  // The best (highest) value a food grants for the selected buff label. Higher is
+  // The best (highest) value a food grants for the selected buff/group. Higher is
   // better, so a +8.8% ranks above a -20% debuff.
-  function buffValue(f: FoodRaw, label: string): number {
+  function buffValue(f: FoodRaw, sel: string): number {
     let best = -Infinity;
     for (const b of f.buffs)
-      for (const [lbl, v] of b.stats) if (lbl === label) best = Math.max(best, v);
+      for (const [lbl, v] of b.stats) if (matchBuff(lbl, sel)) best = Math.max(best, v);
     return best === -Infinity ? 0 : best;
   }
 
@@ -75,7 +89,7 @@ export function CookingTab({ data }: { data: GameData }) {
     let r = foods.filter((f) => {
       if (favOnly && !favs.has(f.id)) return false;
       if (tier !== null && f.t !== tier) return false;
-      if (buff && !f.buffs.some((b) => b.stats.some(([lbl]) => lbl === buff))) return false;
+      if (buff && !f.buffs.some((b) => b.stats.some(([lbl]) => matchBuff(lbl, buff)))) return false;
       if (!term) return true;
       if (f.n.toLowerCase().includes(term) || f.tag.toLowerCase().includes(term)) return true;
       return f.buffs.some(
@@ -157,15 +171,26 @@ export function CookingTab({ data }: { data: GameData }) {
             <span>Buff</span>
             <select className="buff-select" value={buff} onChange={(e) => setBuff(e.target.value)}>
               <option value="">Any buff</option>
-              {buffLabels.map((lbl) => (
-                <option key={lbl} value={lbl}>
-                  {lbl}
-                </option>
-              ))}
+              {professions.length > 0 && (
+                <optgroup label="By profession (all stats)">
+                  {professions.map((p) => (
+                    <option key={"prof:" + p} value={"prof:" + p}>
+                      {p} — all
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Individual stats">
+                {buffLabels.map((lbl) => (
+                  <option key={lbl} value={lbl}>
+                    {lbl}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             {buff && (
               <button className="tchip clear-buff" onClick={() => setBuff("")} title="Clear buff filter">
-                × {buff}
+                × {buff.startsWith("prof:") ? buff.slice(5) : buff}
               </button>
             )}
           </span>
