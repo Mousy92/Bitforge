@@ -68,6 +68,21 @@ export function PlanView({
   const [progress, setProgress] = useState<Progress>({});
   const [filter, setFilter] = useState("");
   const [tierFilter, setTierFilter] = useState<number | null>(null);
+  const [sort, setSort] = useState<"amount" | "tier" | "name" | "raw">(() => {
+    try {
+      return (localStorage.getItem("bitforge:matsort") as "amount" | "tier" | "name" | "raw") || "amount";
+    } catch {
+      return "amount";
+    }
+  });
+  function pickSort(s: "amount" | "tier" | "name" | "raw") {
+    setSort(s);
+    try {
+      localStorage.setItem("bitforge:matsort", s);
+    } catch {
+      /* ignore */
+    }
+  }
   const planTiers = useMemo(
     () => [...new Set(plan.lines.map((l) => l.tier))].filter((t) => t > 0).sort((a, b) => a - b),
     [plan.lines]
@@ -331,6 +346,15 @@ export function PlanView({
           <input type="checkbox" checked={hideDone} onChange={(e) => toggleHideDone(e.target.checked)} />
           Hide completed
         </label>
+        <label className="mat-sort" title="Sort materials within each section">
+          <span className="muted small">Sort</span>
+          <select value={sort} onChange={(e) => pickSort(e.target.value as typeof sort)}>
+            <option value="amount">Amount</option>
+            <option value="tier">Tier</option>
+            <option value="name">Name</option>
+            <option value="raw">Raw first</option>
+          </select>
+        </label>
       </div>
 
       {planTiers.length > 1 && (
@@ -408,6 +432,7 @@ export function PlanView({
             hideDone={hideDone}
             credit={credit}
             tier={tierFilter}
+            sort={sort}
             open={!collapsed.has(i)}
             onToggleOpen={() => toggleSection(i)}
           />
@@ -431,6 +456,7 @@ export function PlanView({
           hideDone={hideDone}
           credit={credit}
           tier={tierFilter}
+          sort={sort}
         />
       )}
 
@@ -452,6 +478,7 @@ export function PlanView({
           hideDone={hideDone}
           credit={credit}
           tier={tierFilter}
+          sort={sort}
         />
       )}
 
@@ -477,6 +504,7 @@ export function PlanView({
               hideDone={hideDone}
               credit={credit}
               tier={tierFilter}
+              sort={sort}
             />
           ))}
 
@@ -533,6 +561,7 @@ function ProfessionBlock({
   onToggleOpen,
   credit,
   tier,
+  sort,
 }: {
   data: GameData;
   title: string;
@@ -553,6 +582,7 @@ function ProfessionBlock({
   onToggleOpen?: () => void;
   credit?: Map<ItemKey, number>;
   tier?: number | null;
+  sort?: "amount" | "tier" | "name" | "raw";
 }) {
   const [openLocal, setOpenLocal] = useState(true);
   const controlled = open !== undefined;
@@ -575,6 +605,14 @@ function ProfessionBlock({
   if (effHide) shown = shown.filter((l) => effHave(l) < l.qty);
   // Hide a section with nothing to show (no matches, or all done when hiding completed).
   if ((term || effHide || tier != null) && shown.length === 0) return null;
+  if (sort && sort !== "amount") {
+    shown = [...shown].sort((a, b) => {
+      if (sort === "name") return a.name.localeCompare(b.name);
+      if (sort === "tier") return a.tier - b.tier || b.qty - a.qty;
+      // "raw": gathered (depth 0) first, then by amount
+      return a.depth - b.depth || b.qty - a.qty;
+    });
+  }
   const isOpen = term || tier != null ? true : openState;
   // Unit-weighted progress, so partial amounts (storage/tracked) show up — not
   // just fully-finished lines.
