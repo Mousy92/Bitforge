@@ -189,10 +189,12 @@ export function PlanView({
       /* ignore */
     }
   }
-  const credit = useMemo(() => {
+  const { credit, creditSources } = useMemo(() => {
     const c = new Map<ItemKey, number>();
-    if (!netMode) return c;
-    function distribute(key: ItemKey, amount: number, depth: number, path: Set<ItemKey>) {
+    // For each credited item, which completed/owned parent put the units there.
+    const src = new Map<ItemKey, Map<string, number>>();
+    if (!netMode) return { credit: c, creditSources: src };
+    function distribute(key: ItemKey, amount: number, depth: number, path: Set<ItemKey>, root: string) {
       if (amount <= 0 || depth > 60) return;
       const rk = canonKey(data, key);
       if (path.has(rk)) return;
@@ -205,15 +207,19 @@ export function PlanView({
         const add = (amount * q) / (r.out || 1);
         const ck = canonKey(data, `${k}${id}`);
         c.set(ck, (c.get(ck) || 0) + add);
-        distribute(`${k}${id}`, add, depth + 1, next);
+        const sm = src.get(ck) || new Map<string, number>();
+        sm.set(root, (sm.get(root) || 0) + add);
+        src.set(ck, sm);
+        distribute(`${k}${id}`, add, depth + 1, next, root);
       }
     }
     for (const l of plan.lines) {
       const base = baseHave(l);
-      if (base > 0 && recipesFor(data, l.key).length) distribute(l.key, Math.min(base, l.qty), 0, new Set());
+      if (base > 0 && recipesFor(data, l.key).length) distribute(l.key, Math.min(base, l.qty), 0, new Set(), l.name);
     }
     for (const [k, v] of c) c.set(k, Math.round(v));
-    return c;
+    for (const sm of src.values()) for (const [k, v] of sm) sm.set(k, Math.round(v));
+    return { credit: c, creditSources: src };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [netMode, plan.lines, progress, overrides, storage, data, chosen]);
   const creditOf = (key: ItemKey) => credit.get(canonKey(data, key)) || 0;
@@ -431,6 +437,7 @@ export function PlanView({
             filter={filter}
             hideDone={hideDone}
             credit={credit}
+            creditSources={creditSources}
             tier={tierFilter}
             sort={sort}
             open={!collapsed.has(i)}
@@ -455,6 +462,7 @@ export function PlanView({
           filter={filter}
           hideDone={hideDone}
           credit={credit}
+          creditSources={creditSources}
           tier={tierFilter}
           sort={sort}
         />
@@ -477,6 +485,7 @@ export function PlanView({
           filter={filter}
           hideDone={hideDone}
           credit={credit}
+          creditSources={creditSources}
           tier={tierFilter}
           sort={sort}
         />
@@ -503,6 +512,7 @@ export function PlanView({
               filter={filter}
               hideDone={hideDone}
               credit={credit}
+              creditSources={creditSources}
               tier={tierFilter}
               sort={sort}
             />
@@ -560,6 +570,7 @@ function ProfessionBlock({
   open,
   onToggleOpen,
   credit,
+  creditSources,
   tier,
   sort,
 }: {
@@ -581,6 +592,7 @@ function ProfessionBlock({
   open?: boolean;
   onToggleOpen?: () => void;
   credit?: Map<ItemKey, number>;
+  creditSources?: Map<ItemKey, Map<string, number>>;
   tier?: number | null;
   sort?: "amount" | "tier" | "name" | "raw";
 }) {
@@ -679,6 +691,7 @@ function ProfessionBlock({
               onOverride={onOverride}
               onHave={onHave}
               flatProf={flatProf}
+              creditSrc={creditSources?.get(canonKey(data, l.key))}
             />
           ))}
         </ul>
@@ -699,6 +712,7 @@ function MatRow({
   onOverride,
   onHave,
   flatProf,
+  creditSrc,
 }: {
   data: GameData;
   l: PlanLine;
@@ -711,6 +725,7 @@ function MatRow({
   onOverride: (key: ItemKey, n: number | null) => void;
   onHave: (key: ItemKey, n: number) => void;
   flatProf?: boolean;
+  creditSrc?: Map<string, number>;
 }) {
   const [showReq, setShowReq] = useState(false);
   const complete = eff >= l.qty;
@@ -720,6 +735,18 @@ function MatRow({
   // completed"). It's part of `eff` but not shown as storage/tracked, so without
   // surfacing it the row looks like need - storage != remaining.
   const credited = Math.max(0, eff - (ov !== undefined ? ov : inStore + have));
+  const creditTip =
+    credited > 0
+      ? "Credited from completed/owned items that contain this (Count completed). Counts toward 'have'." +
+        (creditSrc && creditSrc.size
+          ? "\n" +
+            [...creditSrc.entries()]
+              .filter(([, v]) => v > 0)
+              .sort((a, b) => b[1] - a[1])
+              .map(([name, v]) => `${v.toLocaleString()} from ${name}`)
+              .join("\n")
+          : "")
+      : undefined;
 
   return (
     <li className={complete ? "mat done" : "mat"}>
@@ -793,10 +820,7 @@ function MatRow({
             </span>
           )}
           {credited > 0 && (
-            <span
-              className="m-credit"
-              title="Credited from completed craftables that contain this item (Count completed). Counts toward 'have'."
-            >
+            <span className="m-credit" title={creditTip}>
               ✓{credited.toLocaleString()}
             </span>
           )}
