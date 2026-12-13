@@ -716,6 +716,10 @@ function MatRow({
   const complete = eff >= l.qty;
   const remaining = Math.max(0, l.qty - eff);
   const recs = recipesFor(data, l.key);
+  // Amount credited from completed craftables that contain this item ("Count
+  // completed"). It's part of `eff` but not shown as storage/tracked, so without
+  // surfacing it the row looks like need - storage != remaining.
+  const credited = Math.max(0, eff - (ov !== undefined ? ov : inStore + have));
 
   return (
     <li className={complete ? "mat done" : "mat"}>
@@ -786,6 +790,14 @@ function MatRow({
           {inStore > 0 && (
             <span className="m-store" title="In your pulled storage">
               📦 {inStore.toLocaleString()}
+            </span>
+          )}
+          {credited > 0 && (
+            <span
+              className="m-credit"
+              title="Credited from completed craftables that contain this item (Count completed). Counts toward 'have'."
+            >
+              ✓{credited.toLocaleString()}
             </span>
           )}
           <input
