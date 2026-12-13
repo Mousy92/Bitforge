@@ -265,6 +265,23 @@ for (const key of Object.keys(recipes)) {
   }
 }
 
+// ---- drop Sand <- River Muck recipes ---------------------------------------
+// Sand (tag "Sand") has a recipe that turns 1 River Muck (tag "Sift") into it.
+// Players gather sand directly (it drops ~98% from the "Sand Output" sift and
+// ~1% from plain gathering), and don't stock River Muck as an intermediate, so
+// expanding sand into muck just litters plans with a material nobody has. Drop
+// those recipes so each Sand tier is treated as a gathered leaf.
+let droppedSand = 0;
+for (const key of Object.keys(recipes)) {
+  if (items[key]?.tag !== "Sand") continue;
+  const kept = recipes[key].filter((r) => !r.mats.every(([k, id]) => items[`${k}${id}`]?.tag === "Sift"));
+  if (kept.length !== recipes[key].length) {
+    droppedSand += recipes[key].length - kept.length;
+    if (kept.length) recipes[key] = kept;
+    else delete recipes[key];
+  }
+}
+
 // ---- alias dead-end materials to their craftable same-name twin -------------
 // BitCraft stores many items twice: a base/inventory id (what recipes consume)
 // and a separate id that the crafting recipe actually produces. When a consumed
