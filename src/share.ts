@@ -77,3 +77,14 @@ export function syncHash(build: Build): void {
   const code = encodeBuild(build);
   history.replaceState(null, "", `${location.pathname}#b=${code}`);
 }
+
+/** A shared-checklist id from the URL hash (#l=<id>), if present. */
+export function listIdFromHash(): string | null {
+  const m = location.hash.match(/[#&]l=([A-Za-z0-9]+)/);
+  return m ? m[1] : null;
+}
+
+/** Full URL for a shared checklist. */
+export function listUrl(id: string): string {
+  return `${location.origin}${location.pathname}#l=${id}`;
+}

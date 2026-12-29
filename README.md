@@ -36,6 +36,9 @@ Tailoring     5  Rough Spool Of Thread @ Tailoring Station
 - **Progress tracking** — check things off as you gather; saved per build on your device.
 - **Shareable link** — the full build is compressed into the URL. Also exports a short code.
 - **Copy as text** for pasting into Discord.
+- **Shared checklists** — turn a build into one link your crew can tick off together.
+  Everyone sees the same progress (and who marked what). Needs the optional D1
+  database below; the rest of the site works without it.
 
 ## Data
 

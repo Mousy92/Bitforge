@@ -7,11 +7,13 @@ export function TargetList({
   targets,
   onQty,
   onRemove,
+  readOnly,
 }: {
   data: GameData;
   targets: Target[];
-  onQty: (id: string, q: number) => void;
-  onRemove: (id: string) => void;
+  onQty?: (id: string, q: number) => void;
+  onRemove?: (id: string) => void;
+  readOnly?: boolean;
 }) {
   if (!targets.length) {
     return <p className="muted small">No targets yet — search above to add one.</p>;
@@ -32,16 +34,22 @@ export function TargetList({
             <span className="t-name" title={name}>
               {name}
             </span>
-            <input
-              className="t-qty"
-              type="number"
-              min={1}
-              value={t.q}
-              onChange={(e) => onQty(id, Number(e.target.value) || 0)}
-            />
-            <button className="t-remove" title="Remove" onClick={() => onRemove(id)}>
-              ×
-            </button>
+            {readOnly || !onQty || !onRemove ? (
+              <span className="t-qty-ro">×{t.q.toLocaleString()}</span>
+            ) : (
+              <>
+                <input
+                  className="t-qty"
+                  type="number"
+                  min={1}
+                  value={t.q}
+                  onChange={(e) => onQty(id, Number(e.target.value) || 0)}
+                />
+                <button className="t-remove" title="Remove" onClick={() => onRemove(id)}>
+                  ×
+                </button>
+              </>
+            )}
           </li>
         );
       })}
