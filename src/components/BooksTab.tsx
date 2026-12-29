@@ -93,6 +93,12 @@ export function BooksTab({
         <div className="panel">
           <div className="panel-head">
             <h2>Upgrade books</h2>
+            <div className="spacer" />
+            {storage && (
+              <button className="btn primary small" disabled={refreshing} onClick={refresh} title="Re-pull your claim storage">
+                {refreshing ? "Refreshing…" : "↻ Refresh storage"}
+              </button>
+            )}
           </div>
           <p className="hint">
             Town upgrades need <b>Settlement Research</b> codexes from the tier <i>below</i> (you
@@ -178,11 +184,6 @@ export function BooksTab({
               <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />
               Only show what's missing
             </label>
-            {storage && (
-              <button className="btn ghost small" disabled={refreshing} onClick={refresh} title="Re-pull your claim storage">
-                {refreshing ? "Refreshing…" : "↻ Refresh storage"}
-              </button>
-            )}
           </div>
           <p className="hint">
             {storage
