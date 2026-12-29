@@ -40,7 +40,7 @@ Tailoring     5  Rough Spool Of Thread @ Tailoring Station
   book per tier (town T(n) takes the T(n-1) books), for however many codexes you need.
   Each book shows need / have / still need for the Scholar items (ink, pages, journals,
   each research book, the codex), the refining supply totals (bricks, firesand…) and the
-  raw materials. Type what you have (or pull storage) and everything below updates.
+  raw materials. Pull your claim storage and the Have column fills in, netting everything below.
 - **Shared checklists** — turn a build into one link your crew can tick off together.
   Everyone sees the same progress (and who marked what). Needs the optional D1
   database below; the rest of the site works without it.

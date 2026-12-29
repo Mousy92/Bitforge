@@ -9,16 +9,17 @@ interface Saved {
   start: number;
   /** how many codexes each target tier needs (tier -> count) */
   counts: Record<number, number>;
-  /** amounts you've typed in (item -> qty); these win over pulled storage */
-  have: Record<ItemKey, number>;
   chosen: Record<ItemKey, number>;
 }
 
 function load(): Saved {
-  const base: Saved = { target: 1, start: 1, counts: {}, have: {}, chosen: {} };
+  const base: Saved = { target: 1, start: 1, counts: {}, chosen: {} };
   try {
     const r = localStorage.getItem(LS);
-    if (r) return { ...base, ...JSON.parse(r) };
+    if (r) {
+      const o = JSON.parse(r);
+      return { ...base, target: o.target ?? 1, start: o.start ?? 1, counts: o.counts ?? {}, chosen: o.chosen ?? {} };
+    }
     // Keep the tier and counts picked in the earlier version of this tab.
     const old = localStorage.getItem("bitforge:books:v2");
     if (old) {
@@ -63,26 +64,14 @@ export function BooksTab({
     if (n >= 1) setSaved((s) => ({ ...s, counts: { ...s.counts, [target]: Math.min(n, 100000) } }));
   }
 
-  // What you have: pulled storage, with anything you typed in taking priority.
-  const have = useMemo(() => ({ ...(storage || {}), ...saved.have }), [storage, saved.have]);
+  // What you have comes from your pulled claim storage.
+  const have = useMemo(() => storage || {}, [storage]);
   const books = useMemo(
     () => planBooks(data, codexes, start, target, count, have, saved.chosen),
     [data, codexes, start, target, count, have, saved.chosen]
   );
   const current = books.find((b) => !b.complete);
 
-  function setHave(key: ItemKey, n: number | null) {
-    setSaved((s) => {
-      const next = { ...s.have };
-      if (n === null || Number.isNaN(n)) delete next[key];
-      else next[key] = Math.max(0, Math.floor(n));
-      return { ...s, have: next };
-    });
-  }
-  function clearHave() {
-    if (!confirm("Clear every amount you've typed in on this tab?")) return;
-    setSaved((s) => ({ ...s, have: {} }));
-  }
   async function refresh() {
     setRefreshing(true);
     try {
@@ -94,9 +83,6 @@ export function BooksTab({
 
   const rowProps = {
     data,
-    manual: saved.have,
-    storage: storage || null,
-    onHave: setHave,
     chosen: saved.chosen,
     onChoose: (k: ItemKey, i: number) => setSaved((s) => ({ ...s, chosen: { ...s.chosen, [k]: i } })),
   };
@@ -197,16 +183,11 @@ export function BooksTab({
                 {refreshing ? "Refreshing…" : "↻ Refresh storage"}
               </button>
             )}
-            {Object.keys(saved.have).length > 0 && (
-              <button className="btn ghost small" onClick={clearHave}>
-                Clear typed amounts
-              </button>
-            )}
           </div>
           <p className="hint">
-            Type how many you have in any row (or tick it when you've got them all). Everything that
-            goes into it drops automatically.
-            {!storage && " You can also pull your claim storage on the Build Planner tab."}
+            {storage
+              ? "Have amounts come from your pulled claim storage. Anything you have also takes what goes into it off the list."
+              : "Pull your claim storage on the Build Planner tab (My storage) and the Have column fills in here, taking what you already have off every list."}
           </p>
         </div>
       </section>
@@ -222,9 +203,6 @@ export function BooksTab({
 
 type RowProps = {
   data: GameData;
-  manual: Record<ItemKey, number>;
-  storage: Record<ItemKey, number> | null;
-  onHave: (key: ItemKey, n: number | null) => void;
   chosen: Record<ItemKey, number>;
   onChoose: (key: ItemKey, idx: number) => void;
 };
@@ -329,7 +307,6 @@ function Table({
       {open && (
         <>
           <div className="brow bhead">
-            <span />
             <span>Item</span>
             <span className="num">Need</span>
             <span className="num">Have</span>
@@ -350,28 +327,16 @@ function BookRow({
   showInputs,
   showProf,
   data,
-  manual,
-  storage,
-  onHave,
   chosen,
   onChoose,
 }: { r: Row; showInputs?: boolean; showProf?: boolean } & RowProps) {
   const linked = r.fromBook !== undefined && r.fromBook > 0;
-  const typed = manual[r.key];
-  const stored = storage?.[r.key];
   const done = r.missing <= 0;
   // Recipe choice only where it changes the scholar plan (e.g. journals: 1 vs 5 per craft).
   const recs = r.kind === "scholar" && r.recipeCount > 1 ? recipesFor(data, r.key) : [];
 
   return (
     <div className={`brow${done ? " done" : ""}`}>
-      <input
-        type="checkbox"
-        checked={done}
-        disabled={linked}
-        title={linked ? `Comes from Book ${r.fromBook}` : done ? "Untick to clear what you typed" : "Got them all"}
-        onChange={(e) => onHave(r.key, e.target.checked ? (typed ?? stored ?? 0) + r.missing : null)}
-      />
       <span className="bk-name">
         {r.label && r.kind === "scholar" && <span className={`b-label l-${r.label.split(" ")[0].toLowerCase()}`}>{r.label}</span>}
         <span className="b-item">{r.name}</span>
@@ -405,23 +370,8 @@ function BookRow({
         )}
       </span>
       <span className="num b-need">{r.need.toLocaleString()}</span>
-      <span className="num">
-        {linked ? (
-          <span className="b-have-ro">{r.have.toLocaleString()}</span>
-        ) : (
-          <input
-            className="b-have"
-            type="text"
-            inputMode="numeric"
-            value={typed ?? ""}
-            placeholder={stored ? `📦${stored.toLocaleString()}` : "0"}
-            title={stored ? `${stored.toLocaleString()} in your pulled storage. Type a number to override.` : "How many you have"}
-            onChange={(e) => {
-              const t = e.target.value.trim();
-              onHave(r.key, t === "" ? null : Number(t.replace(/[^\d]/g, "")) || 0);
-            }}
-          />
-        )}
+      <span className={`num b-have-ro${r.have > 0 ? " got" : ""}`} title={r.have > 0 ? "From your pulled storage" : undefined}>
+        {r.have > 0 ? r.have.toLocaleString() : "–"}
       </span>
       <span className={`num b-missing${done ? " ok" : ""}`}>{done ? "✓" : r.missing.toLocaleString()}</span>
     </div>
