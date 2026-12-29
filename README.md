@@ -36,6 +36,10 @@ Tailoring     5  Rough Spool Of Thread @ Tailoring Station
 - **Progress tracking** — check things off as you gather; saved per build on your device.
 - **Shareable link** — the full build is compressed into the URL. Also exports a short code.
 - **Copy as text** for pasting into Discord.
+- **Upgrade Books** — the Settlement Research codexes for town upgrades, one book per
+  tier in the order you have to make them. Each book is split into Ink → Pages →
+  Study Journals → Research → bind the codex, each an ordered to-do list from
+  gathering up, with ticks that drop ingredients you no longer need.
 - **Shared checklists** — turn a build into one link your crew can tick off together.
   Everyone sees the same progress (and who marked what). Needs the optional D1
   database below; the rest of the site works without it.
