@@ -36,10 +36,11 @@ Tailoring     5  Rough Spool Of Thread @ Tailoring Station
 - **Progress tracking** — check things off as you gather; saved per build on your device.
 - **Shareable link** — the full build is compressed into the URL. Also exports a short code.
 - **Copy as text** for pasting into Discord.
-- **Upgrade Books** — the Settlement Research codexes for town upgrades, one book per
-  tier in the order you have to make them. Each book is split into Ink → Pages →
-  Study Journals → Research → bind the codex, each an ordered to-do list from
-  gathering up, with ticks that drop ingredients you no longer need.
+- **Upgrade Books** — what the Settlement Research codexes for a town upgrade need, one
+  book per tier (town T(n) takes the T(n-1) books), for however many codexes you need.
+  Each book shows need / have / still need for the Scholar items (ink, pages, journals,
+  each research book, the codex), the refining supply totals (bricks, firesand…) and the
+  raw materials. Pull your claim storage and the Have column fills in, netting everything below.
 - **Shared checklists** — turn a build into one link your crew can tick off together.
   Everyone sees the same progress (and who marked what). Needs the optional D1
   database below; the rest of the site works without it.
