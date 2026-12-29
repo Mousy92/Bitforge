@@ -18,16 +18,18 @@ interface Saved {
   /** codex key -> line ids ("part/item") ticked off in that book */
   done: Record<ItemKey, string[]>;
   chosen: Record<ItemKey, number>;
+  /** how many codexes each target tier needs (tier -> count) */
+  counts: Record<number, number>;
 }
 
 function load(): Saved {
   try {
     const r = localStorage.getItem(LS);
-    if (r) return { target: 1, start: 1, done: {}, chosen: {}, ...JSON.parse(r) };
+    if (r) return { target: 1, start: 1, done: {}, chosen: {}, counts: {}, ...JSON.parse(r) };
   } catch {
     /* ignore */
   }
-  return { target: 1, start: 1, done: {}, chosen: {} };
+  return { target: 1, start: 1, done: {}, chosen: {}, counts: {} };
 }
 
 const isLinked = (l: BookLine) => l.fromPart !== undefined || l.fromBook !== undefined || l.fromSection !== undefined;
@@ -84,10 +86,18 @@ export function BooksTab({
 
   const target = Math.min(saved.target, codexes[codexes.length - 1]?.tier ?? 1);
   const start = Math.min(saved.start, target);
+  const count = Math.max(1, saved.counts[target] || 1);
+  const [countText, setCountText] = useState(String(count));
+  useEffect(() => setCountText(String(count)), [count, target]);
+  function setCount(t: string) {
+    setCountText(t);
+    const n = Math.floor(Number(t.replace(/[^\d]/g, "")));
+    if (n >= 1) setSaved((s) => ({ ...s, counts: { ...s.counts, [target]: Math.min(n, 100000) } }));
+  }
 
   const chapters = useMemo(
-    () => planBooks(data, codexes, start, target, storage || {}, saved.done, saved.chosen),
-    [data, codexes, start, target, storage, saved.done, saved.chosen]
+    () => planBooks(data, codexes, start, target, storage || {}, saved.done, saved.chosen, count),
+    [data, codexes, start, target, storage, saved.done, saved.chosen, count]
   );
   const current = chapters.find((c) => !c.complete);
 
@@ -127,29 +137,49 @@ export function BooksTab({
             <h2>Upgrade books</h2>
           </div>
           <p className="hint">
-            Town upgrades need a <b>Settlement Research</b> codex, and each tier's codex is made from
-            the one before it. Pick where you're upgrading to and work through the books in order.
+            Town upgrades need <b>Settlement Research</b> codexes from the tier <i>below</i> (you
+            don't get the new tier's resources until after the upgrade), and each codex is made from
+            the one before it. Pick the town tier you're going to and work through the books in order.
           </p>
 
           <div className="books-field">
-            <span>Upgrade to</span>
+            <span>Upgrade town to</span>
             <div className="tier-row">
               {codexes.map((c) => (
                 <button
                   key={c.key}
                   className={c.tier === target ? "tchip on" : "tchip"}
-                  title={c.name}
+                  title={`Town tier ${c.tier + 1} uses ${c.name} (T${c.tier} books)`}
                   onClick={() => setSaved((s) => ({ ...s, target: c.tier, start: Math.min(s.start, c.tier) }))}
                 >
-                  T{c.tier}
+                  T{c.tier + 1}
                 </button>
               ))}
             </div>
-            <div className="books-codex">{codexes.find((c) => c.tier === target)?.name}</div>
+            <div className="books-count">
+              <label>
+                <span>How many</span>
+                <input
+                  className="search"
+                  type="text"
+                  inputMode="numeric"
+                  value={countText}
+                  onChange={(e) => setCount(e.target.value)}
+                  onBlur={() => setCountText(String(count))}
+                />
+              </label>
+              <span className="books-codex">
+                × {codexes.find((c) => c.tier === target)?.name} <span className="muted">(T{target} books)</span>
+              </span>
+            </div>
+            <div className="hint">
+              Town T{target + 1} takes T{target} books. Each codex uses one from the tier below, so
+              you'll need {count.toLocaleString()} of every book tier from your start up.
+            </div>
           </div>
 
           <div className="books-field">
-            <span>Start from</span>
+            <span>Start from book tier</span>
             <div className="tier-row">
               {codexes
                 .filter((c) => c.tier <= target)
@@ -166,7 +196,7 @@ export function BooksTab({
             </div>
             <div className="hint">
               {start > 1
-                ? `Assumes you already have the T${start - 1} codex.`
+                ? `Assumes you already have ${count.toLocaleString()} × ${itemName(data, codexes.find((c) => c.tier === start - 1)?.key ?? "")}.`
                 : "Makes every codex from the first one up."}
             </div>
           </div>
@@ -192,7 +222,9 @@ export function BooksTab({
               <li key={c.codex.key} className={c.complete ? "done" : c === current ? "current" : ""}>
                 <a href={`#book-${c.index}`} onClick={(e) => { e.preventDefault(); document.getElementById(`book-${c.index}`)?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>
                   <span className="toc-num">{c.complete ? "✓" : c.index}</span>
-                  <span className="toc-name">{c.codex.name}</span>
+                  <span className="toc-name">
+                    {c.qty.toLocaleString()} × {c.codex.name}
+                  </span>
                   <span className="toc-pct">
                     {c.doneCount}/{c.lineCount}
                   </span>
@@ -270,7 +302,14 @@ function BookCard({
         <button className="profhead-main" onClick={() => setOpen(!isOpen)}>
           <span className="chev">{isOpen ? "▾" : "▸"}</span>
           <span className="book-num">Book {ch.index}</span>
-          <span className="profname">{ch.codex.name}</span>
+          <span className="profname">
+            {ch.qty.toLocaleString()} × {ch.codex.name}
+          </span>
+          {ch.fromStock > 0 && (
+            <span className="m-store" title="Already in your pulled storage">
+              📦 {ch.fromStock.toLocaleString()}
+            </span>
+          )}
           {isCurrent && <span className="book-badge">Up next</span>}
           {ch.complete && <span className="book-badge done">Done</span>}
           <span className="profbar">
@@ -334,7 +373,9 @@ function PartBlock({
         <span className="part-num">{part.complete ? "✓" : part.index}</span>
         <span className="part-kind">{part.title === "Bind the codex" ? "Codex" : partKind(data, part.key)}</span>
         <span className="part-title">
-          {part.title === "Bind the codex" ? part.title : `${part.qty.toLocaleString()} × ${part.title}`}
+          {part.title === "Bind the codex"
+            ? `Bind ${part.qty.toLocaleString()} ${part.qty === 1 ? "codex" : "codexes"}`
+            : `${part.qty.toLocaleString()} × ${part.title}`}
         </span>
         {isNext && <span className="step-now">working on this</span>}
         <span className="part-count">

@@ -85,6 +85,10 @@ export interface BookPart {
 export interface Chapter {
   codex: Codex;
   index: number; // 1-based book number
+  /** how many of this codex the plan calls for */
+  qty: number;
+  /** of those, how many you already have (pulled storage) */
+  fromStock: number;
   parts: BookPart[];
   lineCount: number;
   doneCount: number;
@@ -107,7 +111,9 @@ export function planBooks(
   targetTier: number,
   have: Record<ItemKey, number>,
   done: Record<ItemKey, string[]>,
-  chosen: Record<ItemKey, number>
+  chosen: Record<ItemKey, number>,
+  /** how many of the target codex you need (each one uses one of the tier below) */
+  count = 1
 ): Chapter[] {
   const chain = codexes.filter((c) => c.tier >= startTier && c.tier <= targetTier);
   const codexKeys = new Set(codexes.map((c) => c.key));
@@ -146,9 +152,39 @@ export function planBooks(
     return memo;
   }
 
+  // How many of each codex are needed, top tier down: each one made uses the
+  // tier below's, so the target count runs all the way down the chain (less
+  // any you already have, or a book you've ticked as finished).
+  const codexNeed = new Map<ItemKey, number>();
+  const codexStock = new Map<ItemKey, number>();
+  const codexLive = new Map<ItemKey, number>();
+  {
+    let need = Math.max(1, Math.floor(count));
+    for (let i = chain.length - 1; i >= 0; i--) {
+      const c = chain[i];
+      const stock = Math.min(Math.max(0, left.get(c.key) || 0), need);
+      left.set(c.key, (left.get(c.key) || 0) - stock);
+      const ticked = new Set(done[c.key] || []).has(`${c.key}/${c.key}`);
+      const live = ticked ? 0 : need - stock;
+      codexNeed.set(c.key, need);
+      codexStock.set(c.key, stock);
+      codexLive.set(c.key, live);
+      const r = recipeOf(c.key);
+      const prevQ = r ? matsOf(c.key).find(([k]) => codexKeys.has(k))?.[1] ?? 0 : 0;
+      need = prevQ * Math.ceil(need / (r?.out || 1));
+      if (need <= 0) break;
+    }
+  }
+
   const chapters: Chapter[] = [];
   chain.forEach((codex, ci) => {
     const doneSet = new Set(done[codex.key] || []);
+    const out = recipeOf(codex.key)?.out || 1;
+    const need = codexNeed.get(codex.key) ?? 0;
+    const liveCodex = codexLive.get(codex.key) ?? 0;
+    const stockCodex = codexStock.get(codex.key) ?? 0;
+    const liveCrafts = Math.ceil(liveCodex / out);
+    const allCrafts = Math.ceil(need / out);
     const direct = matsOf(codex.key);
     const prevCodex = direct.find(([k]) => codexKeys.has(k))?.[0];
 
@@ -169,9 +205,13 @@ export function planBooks(
     );
 
     // Total demand per milestone: the codex's own need plus what later parts use.
-    const msDemand = new Map<ItemKey, number>(direct.filter(([k]) => msSet.has(k)));
+    const msDemand = new Map<ItemKey, number>(
+      direct.filter(([k]) => msSet.has(k)).map(([k, q]) => [k, q * liveCrafts])
+    );
     const msTicked = (k: ItemKey) => doneSet.has(`${k}/${k}`) || doneSet.has(`${k}/write/${k}`);
-    const msFull = new Map(msDemand);
+    const msFull = new Map<ItemKey, number>(
+      direct.filter(([k]) => msSet.has(k)).map(([k, q]) => [k, q * allCrafts])
+    );
     for (const k of [...ordered].reverse()) {
       const need = msDemand.get(k) || 0;
       const full = msFull.get(k) || 0;
@@ -346,32 +386,38 @@ export function planBooks(
 
     // Final part: bind the codex from the parts above (and the previous codex).
     {
-      const id = `${codex.key}/${codex.key}`;
-      const codexStock = Math.min(Math.max(0, left.get(codex.key) || 0), 1);
-      left.set(codex.key, (left.get(codex.key) || 0) - codexStock);
       const lines: BookLine[] = [];
       for (const [k, q] of direct) {
+        const qty = q * allCrafts;
+        const liveQ = q * liveCrafts;
         if (msSet.has(k)) {
           const src = parts.find((p) => p.key === k);
-          const ok = !!src?.complete || codexStock > 0;
-          lines.push(makeLine(codex.key, k, q, 1, { fromPart: partNo.get(k), todo: ok ? 0 : q, done: ok, craftAt: undefined, recipeCount: 0 }));
+          const ok = !!src?.complete || liveQ === 0;
+          lines.push(makeLine(codex.key, k, qty, 1, { fromPart: partNo.get(k), todo: ok ? 0 : liveQ, done: ok, craftAt: undefined, recipeCount: 0 }));
         } else if (k === prevCodex) {
           const prevIdx = chain.findIndex((c) => c.key === k);
           if (prevIdx >= 0) {
-            const ok = !!chapters[prevIdx]?.complete || codexStock > 0;
-            lines.push(makeLine(codex.key, k, q, 1, { fromBook: prevIdx + 1, todo: ok ? 0 : q, done: ok, craftAt: undefined, recipeCount: 0 }));
+            const ok = !!chapters[prevIdx]?.complete || liveQ === 0;
+            lines.push(makeLine(codex.key, k, qty, 1, { fromBook: prevIdx + 1, todo: ok ? 0 : liveQ, done: ok, craftAt: undefined, recipeCount: 0 }));
           } else {
-            const pid = `${codex.key}/${k}`;
-            const stock = codexStock > 0 ? q : Math.min(Math.max(0, left.get(k) || 0), q);
-            if (codexStock === 0) left.set(k, (left.get(k) || 0) - stock);
-            const ok = doneSet.has(pid) || stock >= q;
-            lines.push(makeLine(codex.key, k, q, 1, { fromBook: 0, fromStock: stock, todo: ok ? 0 : q - stock, done: ok, craftAt: undefined, recipeCount: 0 }));
+            // Below your start tier: you should already have these.
+            const stock = Math.min(Math.max(0, left.get(k) || 0), liveQ);
+            left.set(k, (left.get(k) || 0) - stock);
+            const ok = doneSet.has(`${codex.key}/${k}`) || stock >= liveQ;
+            lines.push(makeLine(codex.key, k, qty, 1, { fromBook: 0, fromStock: stock, todo: ok ? 0 : liveQ - stock, done: ok, craftAt: undefined, recipeCount: 0 }));
           }
         }
       }
-      const ticked = doneSet.has(id) || codexStock > 0;
-      lines.push(makeLine(codex.key, codex.key, 1, 2, { fromStock: codexStock, todo: ticked ? 0 : 1, done: ticked }));
-      parts.push(makePart(parts.length + 1, codex.key, "Bind the codex", 1, [finishSection(codex.key, "", "plain", lines)]));
+      const r = recipeOf(codex.key);
+      lines.push(
+        makeLine(codex.key, codex.key, need, 2, {
+          fromStock: stockCodex,
+          todo: liveCodex,
+          done: liveCodex === 0,
+          crafts: (r?.out || 1) > 1 && liveCrafts > 0 ? liveCrafts : undefined,
+        })
+      );
+      parts.push(makePart(parts.length + 1, codex.key, "Bind the codex", need, [finishSection(codex.key, "", "plain", lines)]));
     }
 
     const lineCount = parts.reduce((n, p) => n + p.lines.length, 0);
@@ -380,6 +426,8 @@ export function planBooks(
     chapters.push({
       codex,
       index: ci + 1,
+      qty: need,
+      fromStock: stockCodex,
       parts,
       lineCount,
       doneCount,
