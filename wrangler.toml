@@ -1,5 +1,6 @@
-# Cloudflare Pages config. Declares the build output and the KV binding used by
-# the save/short-link Functions (functions/api/builds*). Deploys read this file.
+# Cloudflare Pages config. Declares the build output, the KV binding used by
+# the save/short-link Functions (functions/api/builds*) and the D1 database for
+# shared checklists. Deploys read this file.
 name = "bitforge"
 pages_build_output_dir = "dist"
 compatibility_date = "2024-11-01"
@@ -7,3 +8,9 @@ compatibility_date = "2024-11-01"
 [[kv_namespaces]]
 binding = "BUILDS"
 id = "4cb3641fe9754c45a0c61a8cb15a2218"
+
+# Shared checklists (functions/api/lists*). Tables are created on first use.
+[[d1_databases]]
+binding = "LISTS"
+database_name = "bitforge-lists"
+database_id = "29d8a16b-0a89-4379-a5c2-3940037a4ac9"
