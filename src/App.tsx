@@ -20,13 +20,14 @@ import { CheckedByContext, PlanView } from "./components/PlanView";
 import { TargetList } from "./components/TargetList";
 import { CookingTab } from "./components/CookingTab";
 import { UpgradeTab } from "./components/UpgradeTab";
+import { BooksTab } from "./components/BooksTab";
 import { GearTab } from "./components/GearTab";
 import { CalcTab } from "./components/CalcTab";
 import { QuickTab } from "./components/QuickTab";
 import { GatherTab } from "./components/GatherTab";
 import { MarketTab } from "./components/MarketTab";
 
-type Tab = "planner" | "quick" | "cooking" | "upgrade" | "gear" | "calc" | "gather" | "market";
+type Tab = "planner" | "quick" | "cooking" | "upgrade" | "books" | "gear" | "calc" | "gather" | "market";
 
 export default function App() {
   const [data, setData] = useState<GameData | null>(null);
@@ -311,6 +312,8 @@ export default function App() {
         <CookingTab data={data} />
       ) : tab === "upgrade" ? (
         <UpgradeTab data={data} storage={useStorage ? storage : null} onRefresh={refreshStorage} />
+      ) : tab === "books" ? (
+        <BooksTab data={data} storage={useStorage ? storage : null} onRefresh={refreshStorage} />
       ) : tab === "gear" ? (
         <GearTab data={data} storage={useStorage ? storage : null} onRefresh={refreshStorage} />
       ) : tab === "calc" ? (
@@ -356,6 +359,9 @@ function Header({
         </button>
         <button className={tab === "upgrade" ? "tab active" : "tab"} onClick={() => setTab("upgrade")}>
           Upgrade Planner
+        </button>
+        <button className={tab === "books" ? "tab active" : "tab"} onClick={() => setTab("books")}>
+          Upgrade Books
         </button>
         <button className={tab === "gear" ? "tab active" : "tab"} onClick={() => setTab("gear")}>
           Gear Tracker
