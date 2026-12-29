@@ -51,9 +51,22 @@ export interface BookLine {
   done: boolean;
   /** made in an earlier part of this book (its number), so not ticked here */
   fromPart?: number;
+  /** made in an earlier section of this part (its title) */
+  fromSection?: string;
   /** the previous tier's codex: the book number it comes from, or 0 = you hold it */
   fromBook?: number;
   recipeCount: number;
+}
+
+/** A self-contained chunk of a part, e.g. "Basic Leather Treatment" or "Refine". */
+export interface BookSection {
+  key: ItemKey; // what this section produces
+  title: string; // "" for a part with a single, untitled section
+  kind: "plain" | "branch" | "refine" | "write";
+  lines: BookLine[];
+  steps: number;
+  doneCount: number;
+  complete: boolean;
 }
 
 export interface BookPart {
@@ -61,6 +74,8 @@ export interface BookPart {
   key: ItemKey; // the milestone item this part produces
   title: string;
   qty: number;
+  sections: BookSection[];
+  /** every line of every section */
   lines: BookLine[];
   steps: number;
   doneCount: number;
@@ -155,7 +170,7 @@ export function planBooks(
 
     // Total demand per milestone: the codex's own need plus what later parts use.
     const msDemand = new Map<ItemKey, number>(direct.filter(([k]) => msSet.has(k)));
-    const msTicked = (k: ItemKey) => doneSet.has(`${k}/${k}`);
+    const msTicked = (k: ItemKey) => doneSet.has(`${k}/${k}`) || doneSet.has(`${k}/write/${k}`);
     const msFull = new Map(msDemand);
     for (const k of [...ordered].reverse()) {
       const need = msDemand.get(k) || 0;
@@ -199,55 +214,134 @@ export function planBooks(
       };
     };
 
-    // One part per milestone, expanded down to raw materials.
-    for (const ms of ordered) {
-      const total = msDemand.get(ms) || 0;
-      if (total <= 0) {
-        // Not needed any more: everything that uses it is already ticked.
-        const full = msFull.get(ms) || 0;
-        if (full > 0) {
-          const line = makeLine(ms, ms, full, 1, { todo: 0, done: true });
-          parts.push(finishPart(parts.length + 1, ms, itemNameOf(ms), full, [line]));
-        }
-        continue;
-      }
-      const depth = depthsFrom(ms, stopAt);
-      const demand = new Map<ItemKey, number>([[ms, total]]);
+    /**
+     * Expand `root` (needing `total`) down to raw materials, netting stock and
+     * ticks. Other milestones and anything in `links` are listed as made
+     * elsewhere and not expanded. Line ids are `${idPrefix}/${item}`.
+     */
+    function expand(
+      idPrefix: string,
+      root: ItemKey,
+      total: number,
+      links: Map<ItemKey, string> = new Map(),
+      coveredTotal = 0
+    ): BookLine[] {
+      const stop = new Set([...stopAt, ...links.keys()]);
+      const depth = depthsFrom(root, stop);
+      // live = still to do; cov = already covered by a tick or stock further up,
+      // kept so the full supply list stays visible (ticked) instead of vanishing.
+      const demand = new Map<ItemKey, number>([[root, total]]);
+      const cov = new Map<ItemKey, number>([[root, coveredTotal]]);
       const order = [...depth.keys()].sort((a, b) => depth.get(b)! - depth.get(a)!);
       const lines: BookLine[] = [];
       for (const k of order) {
-        const qty = demand.get(k) || 0;
+        const live = demand.get(k) || 0;
+        const covered = cov.get(k) || 0;
+        const qty = live + covered;
         if (qty <= 0) continue;
         const step = (depth.get(k) || 0) + 1;
-        if (k !== ms && msSet.has(k)) {
-          // Made in an earlier part of this book.
-          const src = parts.find((p) => p.key === k);
+        if (k !== root && links.has(k)) {
           lines.push(
-            makeLine(ms, k, qty, step, {
-              fromPart: partNo.get(k),
-              todo: src?.complete ? 0 : qty,
-              done: !!src?.complete,
+            makeLine(idPrefix, k, qty, step, {
+              fromSection: links.get(k),
+              todo: live,
+              done: live === 0,
               craftAt: undefined,
               recipeCount: 0,
             })
           );
           continue;
         }
-        const id = `${ms}/${k}`;
-        const ticked = doneSet.has(id);
-        const stock = Math.min(Math.max(0, left.get(k) || 0), qty);
+        if (k !== root && msSet.has(k)) {
+          // Made in an earlier part of this book.
+          const src = parts.find((p) => p.key === k);
+          lines.push(
+            makeLine(idPrefix, k, qty, step, {
+              fromPart: partNo.get(k),
+              todo: src?.complete || live === 0 ? 0 : qty,
+              done: !!src?.complete || live === 0,
+              craftAt: undefined,
+              recipeCount: 0,
+            })
+          );
+          continue;
+        }
+        const ticked = doneSet.has(`${idPrefix}/${k}`);
+        const stock = Math.min(Math.max(0, left.get(k) || 0), live);
         left.set(k, (left.get(k) || 0) - stock);
-        const todo = ticked ? 0 : qty - stock;
+        const todo = ticked ? 0 : live - stock;
         const r = recipeOf(k);
         let crafts: number | undefined;
-        if (r && todo > 0) {
-          const batches = Math.ceil(todo / (r.out || 1));
-          if ((r.out || 1) > 1) crafts = batches;
-          for (const [m, q] of matsOf(k)) demand.set(m, (demand.get(m) || 0) + q * batches);
+        if (r) {
+          const out = r.out || 1;
+          const liveBatches = Math.ceil(todo / out);
+          const covBatches = Math.max(0, Math.ceil(qty / out) - liveBatches);
+          if (out > 1 && liveBatches > 0) crafts = liveBatches;
+          for (const [m, q] of matsOf(k)) {
+            if (liveBatches) demand.set(m, (demand.get(m) || 0) + q * liveBatches);
+            if (covBatches) cov.set(m, (cov.get(m) || 0) + q * covBatches);
+          }
         }
-        lines.push(makeLine(ms, k, qty, step, { fromStock: stock, todo, crafts, done: todo === 0 }));
+        lines.push(makeLine(idPrefix, k, qty, step, { fromStock: stock, todo, crafts, done: todo === 0 }));
       }
-      parts.push(finishPart(parts.length + 1, ms, itemNameOf(ms), total, lines));
+      return lines;
+    }
+    // One part per milestone, expanded down to raw materials.
+    for (const ms of ordered) {
+      const live = msDemand.get(ms) || 0;
+      // Still listed (ticked) when later ticks mean it's no longer needed.
+      const covered = Math.max(0, (msFull.get(ms) || 0) - live);
+      if (live + covered <= 0) continue;
+      const title = itemNameOf(ms);
+
+      // Research books: additive -> base material -> refine -> write the research.
+      const refined = /Research$/.test(data.items[ms]?.tag ?? "")
+        ? matsOf(ms).find(([m]) => !msSet.has(m) && !codexKeys.has(m) && recipeOf(m))?.[0]
+        : undefined;
+      if (!refined) {
+        const lines = expand(ms, ms, live, undefined, covered);
+        parts.push(makePart(parts.length + 1, ms, title, live + covered, [finishSection(ms, "", "plain", lines)]));
+        continue;
+      }
+
+      const refineTitle = `Refine: ${itemNameOf(refined)}`;
+      const writeTitle = `Write the ${title}`;
+      const write = expand(`${ms}/write`, ms, live, new Map([[refined, refineTitle]]), covered);
+      const refLine = write.find((l) => l.key === refined);
+      // Smaller-quantity ingredient (the treatment / solvent / polish) first.
+      const branches = matsOf(refined)
+        .filter(([m]) => !msSet.has(m) && !codexKeys.has(m))
+        .sort((a, b) => a[1] - b[1] || itemNameOf(a[0]).localeCompare(itemNameOf(b[0])))
+        .map(([m]) => m);
+      const refine = expand(
+        `${ms}/refine`,
+        refined,
+        refLine?.todo ?? 0,
+        new Map(branches.map((b) => [b, itemNameOf(b)])),
+        (refLine?.qty ?? 0) - (refLine?.todo ?? 0)
+      );
+      const sections: BookSection[] = [];
+      for (const b of branches) {
+        const line = refine.find((l) => l.key === b);
+        if (!line) continue;
+        const lines = expand(`${ms}/${b}`, b, line.todo, undefined, line.qty - line.todo);
+        sections.push(finishSection(b, itemNameOf(b), "branch", lines));
+      }
+      // Linked lines tick themselves once the section that makes them is done.
+      for (const l of refine) {
+        if (l.fromSection === undefined) continue;
+        if (sections.find((x) => x.key === l.key)?.complete) l.done = true;
+        if (l.done) l.todo = 0;
+      }
+      const refineSec = finishSection(refined, refineTitle, "refine", refine);
+      sections.push(refineSec);
+      for (const l of write) {
+        if (l.fromSection === undefined) continue;
+        if (refineSec.complete) l.done = true;
+        if (l.done) l.todo = 0;
+      }
+      sections.push(finishSection(ms, writeTitle, "write", write));
+      parts.push(makePart(parts.length + 1, ms, title, live + covered, sections));
     }
 
     // Final part: bind the codex from the parts above (and the previous codex).
@@ -277,7 +371,7 @@ export function planBooks(
       }
       const ticked = doneSet.has(id) || codexStock > 0;
       lines.push(makeLine(codex.key, codex.key, 1, 2, { fromStock: codexStock, todo: ticked ? 0 : 1, done: ticked }));
-      parts.push(finishPart(parts.length + 1, codex.key, "Bind the codex", 1, lines));
+      parts.push(makePart(parts.length + 1, codex.key, "Bind the codex", 1, [finishSection(codex.key, "", "plain", lines)]));
     }
 
     const lineCount = parts.reduce((n, p) => n + p.lines.length, 0);
@@ -314,10 +408,11 @@ export function partKind(data: GameData, k: ItemKey): string {
   return "Codex";
 }
 
-function finishPart(index: number, key: ItemKey, title: string, qty: number, lines: BookLine[]): BookPart {
-  // Things made in an earlier part or book come first, as their own group.
-  for (const l of lines) if (l.fromPart !== undefined || l.fromBook !== undefined) l.step = 0;
-  // Re-number steps so they run 1..n with no gaps (gather is always step 1).
+function finishSection(key: ItemKey, title: string, kind: BookSection["kind"], lines: BookLine[]): BookSection {
+  // Things made in an earlier part, section or book come first, as their own group.
+  for (const l of lines)
+    if (l.fromPart !== undefined || l.fromBook !== undefined || l.fromSection !== undefined) l.step = 0;
+  // Re-number steps so they run 1..n with no gaps.
   const used = [...new Set(lines.map((l) => l.step))].sort((a, b) => a - b);
   const remap = new Map(used.map((s, i) => [s, i + 1]));
   for (const l of lines) l.step = remap.get(l.step)!;
@@ -326,15 +421,30 @@ function finishPart(index: number, key: ItemKey, title: string, qty: number, lin
       a.step - b.step || a.profession.localeCompare(b.profession) || b.qty - a.qty || a.name.localeCompare(b.name)
   );
   const doneCount = lines.filter((l) => l.done).length;
-  const top = lines.find((l) => l.key === key && l.fromPart === undefined);
+  const top = lines.find((l) => l.key === key && l.fromPart === undefined && l.fromSection === undefined);
+  return {
+    key,
+    title,
+    kind,
+    lines,
+    steps: used.length,
+    doneCount,
+    complete: top ? top.done : lines.length > 0 && doneCount === lines.length,
+  };
+}
+
+function makePart(index: number, key: ItemKey, title: string, qty: number, sections: BookSection[]): BookPart {
+  const lines = sections.flatMap((x) => x.lines);
+  const doneCount = lines.filter((l) => l.done).length;
   return {
     index,
     key,
     title,
     qty,
+    sections,
     lines,
-    steps: used.length,
+    steps: Math.max(0, ...sections.map((x) => x.steps)),
     doneCount,
-    complete: top ? top.done : lines.length > 0 && doneCount === lines.length,
+    complete: sections[sections.length - 1]?.complete ?? false,
   };
 }

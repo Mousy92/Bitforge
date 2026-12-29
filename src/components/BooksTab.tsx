@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { type GameData, type ItemKey, itemName, recipesFor } from "../data";
-import { type BookLine, type BookPart, type Chapter, partKind, planBooks, settlementCodexes } from "../books";
+import {
+  type BookLine,
+  type BookPart,
+  type BookSection,
+  type Chapter,
+  partKind,
+  planBooks,
+  settlementCodexes,
+} from "../books";
 
 const LS = "bitforge:books:v2";
 
@@ -22,12 +30,36 @@ function load(): Saved {
   return { target: 1, start: 1, done: {}, chosen: {} };
 }
 
-function stepLabel(part: BookPart, step: number, lines: BookLine[]): string {
-  if (lines.every((l) => l.fromPart !== undefined || l.fromBook !== undefined)) return "From earlier parts";
-  if (step === part.steps) return part.title === "Bind the codex" ? "Bind it" : `Make the ${part.title}`;
+const isLinked = (l: BookLine) => l.fromPart !== undefined || l.fromBook !== undefined || l.fromSection !== undefined;
+
+function stepLabel(sec: BookSection, partTitle: string, step: number, lines: BookLine[]): string {
+  if (lines.every(isLinked)) return sec.kind === "plain" ? "From earlier parts" : "Ready from above";
+  if (step === sec.steps) {
+    if (partTitle === "Bind the codex") return "Bind it";
+    if (sec.kind === "refine") return "Refine it";
+    if (sec.kind === "write") return "Write the research";
+    return `Make the ${sec.title || partTitle}`;
+  }
   if (lines.every((l) => !l.craftable)) return "Gather";
-  return "Craft";
+  const firstCraft = Math.min(...sec.lines.filter((l) => l.craftable && !isLinked(l)).map((l) => l.step));
+  return step === firstCraft ? "Craft" : "Then craft";
 }
+
+function groupBySteps(lines: BookLine[]): [number, BookLine[]][] {
+  const m = new Map<number, BookLine[]>();
+  for (const l of lines) {
+    if (!m.has(l.step)) m.set(l.step, []);
+    m.get(l.step)!.push(l);
+  }
+  return [...m.entries()];
+}
+
+const SECTION_TAG: Record<BookSection["kind"], string> = {
+  plain: "",
+  branch: "Supplies",
+  refine: "Refine",
+  write: "Research",
+};
 
 export function BooksTab({
   data,
@@ -291,13 +323,10 @@ function PartBlock({
 }) {
   const [open, setOpen] = useState<boolean | null>(null);
   const isOpen = open ?? (isNext || !part.complete);
-  const byStep = new Map<number, BookLine[]>();
-  for (const l of part.lines) {
-    if (!byStep.has(l.step)) byStep.set(l.step, []);
-    byStep.get(l.step)!.push(l);
-  }
-  const nextStep = isNext ? part.lines.find((l) => !l.done)?.step : undefined;
+  const nextLine = isNext ? part.lines.find((l) => !l.done && !isLinked(l)) ?? part.lines.find((l) => !l.done) : undefined;
   if (hideDone && part.complete) return null;
+  const single = part.sections.length === 1 && !part.sections[0].title;
+  const lineProps = { data, chosen, onChoose, onToggle };
 
   return (
     <div className={`book-part${part.complete ? " done" : ""}${isNext ? " next" : ""}`}>
@@ -315,25 +344,58 @@ function PartBlock({
       </button>
       {isOpen && (
         <div className="book-steps">
-          {[...byStep.entries()].map(([step, lines]) => {
-            const shown = hideDone ? lines.filter((l) => !l.done) : lines;
-            const stepDone = lines.every((l) => l.done);
-            if (!shown.length) return null;
-            return (
-              <div key={step} className={`book-step${stepDone ? " done" : ""}${step === nextStep ? " now" : ""}`}>
-                <div className="step-head">
-                  <span className="step-num">{stepDone ? "✓" : step}</span>
-                  <span className="step-label">{stepLabel(part, step, lines)}</span>
-                  {step === nextStep && <span className="step-now">do this now</span>}
-                </div>
-                <ul className="step-lines">
-                  {shown.map((l) => (
-                    <StepLine key={l.id} data={data} l={l} chosen={chosen} onChoose={onChoose} onToggle={onToggle} />
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
+          {single
+            ? groupBySteps(part.sections[0].lines).map(([step, lines]) => {
+                const shown = hideDone ? lines.filter((l) => !l.done) : lines;
+                const stepDone = lines.every((l) => l.done);
+                const now = !!nextLine && lines.includes(nextLine);
+                if (!shown.length) return null;
+                return (
+                  <div key={step} className={`book-step${stepDone ? " done" : ""}${now ? " now" : ""}`}>
+                    <div className="step-head">
+                      <span className="step-num">{stepDone ? "✓" : step}</span>
+                      <span className="step-label">{stepLabel(part.sections[0], part.title, step, lines)}</span>
+                      {now && <span className="step-now">do this now</span>}
+                    </div>
+                    <ul className="step-lines">
+                      {shown.map((l) => (
+                        <StepLine key={l.id} l={l} {...lineProps} />
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })
+            : part.sections.map((sec, si) => {
+                if (hideDone && sec.complete) return null;
+                const now = !!nextLine && sec.lines.includes(nextLine);
+                return (
+                  <div key={sec.key + si} className={`book-step section${sec.complete ? " done" : ""}${now ? " now" : ""}`}>
+                    <div className="step-head">
+                      <span className="step-num">{sec.complete ? "✓" : si + 1}</span>
+                      <span className="sec-tag">{SECTION_TAG[sec.kind]}</span>
+                      <span className="step-label">{sec.title}</span>
+                      {now && <span className="step-now">do this now</span>}
+                      <span className="part-count">
+                        {sec.doneCount}/{sec.lines.length}
+                      </span>
+                    </div>
+                    {groupBySteps(sec.lines).map(([step, lines]) => {
+                      const shown = hideDone ? lines.filter((l) => !l.done) : lines;
+                      if (!shown.length) return null;
+                      return (
+                        <div key={step} className={`sub-step${lines.every((l) => l.done) ? " done" : ""}`}>
+                          <div className="sub-label">{stepLabel(sec, part.title, step, lines)}</div>
+                          <ul className="step-lines">
+                            {shown.map((l) => (
+                              <StepLine key={l.id} l={l} {...lineProps} />
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
         </div>
       )}
     </div>
@@ -353,8 +415,8 @@ function StepLine({
   onChoose: (key: ItemKey, idx: number) => void;
   onToggle: (id: string, on: boolean) => void;
 }) {
-  // Lines made elsewhere (an earlier part or book) tick themselves.
-  const linked = l.fromPart !== undefined || (l.fromBook !== undefined && l.fromBook > 0);
+  // Lines made elsewhere (an earlier part, section or book) tick themselves.
+  const linked = l.fromPart !== undefined || l.fromSection !== undefined || (l.fromBook !== undefined && l.fromBook > 0);
   const recs = l.recipeCount > 1 ? recipesFor(data, l.key) : [];
   return (
     <li className={l.done ? "sline done" : "sline"}>
@@ -365,6 +427,8 @@ function StepLine({
         title={
           l.fromPart !== undefined
             ? `Ticks itself when Part ${l.fromPart} is done`
+            : l.fromSection !== undefined
+              ? `Ticks itself when "${l.fromSection}" is done`
             : l.fromBook
               ? `Ticks itself when Book ${l.fromBook} is done`
               : "Tick when you've got all of these"
@@ -377,6 +441,7 @@ function StepLine({
         {l.tier > 0 && <span className="m-tier">T{l.tier}</span>}
         {!linked && <span className="m-prof">{l.profession}</span>}
         {l.fromPart !== undefined && <span className="m-from">from Part {l.fromPart}</span>}
+        {l.fromSection !== undefined && <span className="m-from">from {l.fromSection}</span>}
         {l.fromBook !== undefined && l.fromBook > 0 && <span className="m-from">from Book {l.fromBook}</span>}
         {l.fromBook === 0 && <span className="m-from">you should already have this</span>}
         {l.craftAt && !l.done && <span className="m-at">@ {l.craftAt}</span>}
