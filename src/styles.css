@@ -731,3 +731,7 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
 .sub-step { margin-top: 6px; padding-left: 4px; }
 .sub-label { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin: 2px 0 0 8px; }
 .sub-step.done .sub-label { text-decoration: line-through; }
+.books-count { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.books-count label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.books-count input { width: 96px; font: 600 16px var(--mono); }
+.books-count .books-codex { padding-bottom: 10px; }
