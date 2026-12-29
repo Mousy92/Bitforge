@@ -137,21 +137,22 @@ export function BooksTab({
             <h2>Upgrade books</h2>
           </div>
           <p className="hint">
-            Town upgrades need a <b>Settlement Research</b> codex, and each tier's codex is made from
-            the one before it. Pick where you're upgrading to and work through the books in order.
+            Town upgrades need <b>Settlement Research</b> codexes from the tier <i>below</i> (you
+            don't get the new tier's resources until after the upgrade), and each codex is made from
+            the one before it. Pick the town tier you're going to and work through the books in order.
           </p>
 
           <div className="books-field">
-            <span>Upgrade to</span>
+            <span>Upgrade town to</span>
             <div className="tier-row">
               {codexes.map((c) => (
                 <button
                   key={c.key}
                   className={c.tier === target ? "tchip on" : "tchip"}
-                  title={c.name}
+                  title={`Town tier ${c.tier + 1} uses ${c.name} (T${c.tier} books)`}
                   onClick={() => setSaved((s) => ({ ...s, target: c.tier, start: Math.min(s.start, c.tier) }))}
                 >
-                  T{c.tier}
+                  T{c.tier + 1}
                 </button>
               ))}
             </div>
@@ -167,16 +168,18 @@ export function BooksTab({
                   onBlur={() => setCountText(String(count))}
                 />
               </label>
-              <span className="books-codex">× {codexes.find((c) => c.tier === target)?.name}</span>
+              <span className="books-codex">
+                × {codexes.find((c) => c.tier === target)?.name} <span className="muted">(T{target} books)</span>
+              </span>
             </div>
             <div className="hint">
-              Each codex uses one from the tier below, so you'll need {count.toLocaleString()} of every
-              tier from your start tier up.
+              Town T{target + 1} takes T{target} books. Each codex uses one from the tier below, so
+              you'll need {count.toLocaleString()} of every book tier from your start up.
             </div>
           </div>
 
           <div className="books-field">
-            <span>Start from</span>
+            <span>Start from book tier</span>
             <div className="tier-row">
               {codexes
                 .filter((c) => c.tier <= target)
@@ -193,7 +196,7 @@ export function BooksTab({
             </div>
             <div className="hint">
               {start > 1
-                ? `Assumes you already have ${count.toLocaleString()} of the T${start - 1} codex.`
+                ? `Assumes you already have ${count.toLocaleString()} × ${itemName(data, codexes.find((c) => c.tier === start - 1)?.key ?? "")}.`
                 : "Makes every codex from the first one up."}
             </div>
           </div>
