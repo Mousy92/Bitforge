@@ -41,7 +41,16 @@ a:hover { text-decoration: underline; }
 }
 .brand h1 { margin: 0; font-size: 22px; letter-spacing: 0.3px; }
 .tagline { color: var(--muted); font-size: 12.5px; }
-.tabs { display: flex; gap: 6px; margin-left: 8px; }
+.tabs { display: flex; gap: 6px; margin-left: 8px; min-width: 0; }
+.tab { white-space: nowrap; flex: none; }
+/* Narrow screens: tabs become one swipeable row instead of overflowing the page. */
+@media (max-width: 860px) {
+  .tabs {
+    width: 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; padding-bottom: 2px;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+}
 .tab {
   background: transparent; color: var(--muted); border: 1px solid transparent;
   padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 14px;
@@ -60,6 +69,7 @@ a:hover { text-decoration: underline; }
 .layout { display: grid; grid-template-columns: 380px 1fr; gap: 18px; align-items: start; }
 .layout.single { grid-template-columns: 1fr; }
 @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+.layout > section { min-width: 0; }
 
 .panel {
   background: var(--panel); border: 1px solid var(--line);
@@ -596,4 +606,21 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--line);
   display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   color: var(--muted); font-size: 12px;
+}
+
+/* shared checklists */
+.share-list { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.list-btn { border-color: #3d6b45; color: #b9e3b0; background: #1e2e24; }
+.list-btn:hover { border-color: #4f8a59; background: #24382b; }
+.shared-list { border-color: #3d6b45; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px #4caf5026; }
+.live-dot.saving { background: var(--amber); box-shadow: 0 0 0 3px #f5a62326; }
+.list-name { font-weight: 600; margin: 10px 0 6px; }
+.t-qty-ro { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.who-row { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; font-size: 12px; color: var(--muted); }
+.list-stats { margin-top: 8px; }
+.m-by {
+  font-size: 10.5px; color: #b9e3b0; background: #1e2e24; border: 1px solid #2f5236;
+  border-radius: 999px; padding: 1px 7px; white-space: nowrap; max-width: 90px;
+  overflow: hidden; text-overflow: ellipsis;
 }

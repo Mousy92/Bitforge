@@ -35,6 +35,68 @@ export async function loadBuildRemote(id: string): Promise<Build | null> {
   }
 }
 
+export interface SharedCheck {
+  n: number;
+  by: string | null;
+  at: number;
+}
+export interface SharedList {
+  build: Build;
+  checks: Record<ItemKey, SharedCheck>;
+}
+
+/** Create a shared checklist for a build. Returns its id, or an error message. */
+export async function createList(build: Build): Promise<{ id: string } | { error: string }> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}api/lists`, {
+      method: "POST",
+      body: encodeBuild(build),
+      headers: { "content-type": "text/plain" },
+    });
+    if (res.status === 503 || res.status === 404) {
+      return { error: "Shared checklists aren't set up on this server yet." };
+    }
+    const data = (await res.json()) as { id?: string; error?: string };
+    return data.id ? { id: data.id } : { error: data.error || "Couldn't create the list." };
+  } catch {
+    return { error: "Couldn't reach the server." };
+  }
+}
+
+/** Load a shared checklist. null = not found; "offline" = server unreachable. */
+export async function loadList(id: string): Promise<SharedList | null | "offline"> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}api/lists/${encodeURIComponent(id)}`, {
+      cache: "no-store",
+    });
+    if (res.status === 404) return null;
+    if (!res.ok) return "offline";
+    const data = (await res.json()) as { code?: string; checks?: Record<ItemKey, SharedCheck> };
+    const build = data.code ? decodeBuild(data.code) : null;
+    return build ? { build, checks: data.checks || {} } : null;
+  } catch {
+    return "offline";
+  }
+}
+
+/** Send changed "have" amounts (null = clear) to a shared checklist. */
+export async function pushChecks(
+  id: string,
+  changes: { key: ItemKey; n: number | null }[],
+  by: string
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${import.meta.env.BASE_URL}api/lists/${encodeURIComponent(id)}/checks`, {
+      method: "POST",
+      body: JSON.stringify({ by, changes }),
+      headers: { "content-type": "application/json" },
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export interface InventoryResult {
   totals: Record<ItemKey, number>; // keyed by canonical plan keys
   distinct: number;

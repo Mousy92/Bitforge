@@ -16,6 +16,8 @@ const PROG_PREFIX = "bitforge:prog:";
 
 /** Keys whose total requirement is met — struck through in rows and sub-lists. */
 const DoneContext = createContext<Set<ItemKey>>(new Set());
+/** On a shared checklist: who last set each item's amount (null = not shared). */
+export const CheckedByContext = createContext<Record<ItemKey, { by: string | null; at: number }> | null>(null);
 /** How much of each item you have on hand, shown in the sub-lists. */
 const HaveContext = createContext<Map<ItemKey, number>>(new Map());
 
@@ -728,6 +730,7 @@ function MatRow({
   creditSrc?: Map<string, number>;
 }) {
   const [showReq, setShowReq] = useState(false);
+  const checkedBy = useContext(CheckedByContext)?.[l.key];
   const complete = eff >= l.qty;
   const remaining = Math.max(0, l.qty - eff);
   const recs = recipesFor(data, l.key);
@@ -814,6 +817,11 @@ function MatRow({
           )}
         </span>
         <span className="m-have">
+          {checkedBy?.by && (
+            <span className="m-by" title={`Set by ${checkedBy.by} · ${new Date(checkedBy.at).toLocaleString()}`}>
+              {checkedBy.by}
+            </span>
+          )}
           {inStore > 0 && (
             <span className="m-store" title="In your pulled storage">
               📦 {inStore.toLocaleString()}

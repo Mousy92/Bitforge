@@ -6,14 +6,17 @@ import {
   buildFromHash,
   decodeBuild,
   encodeBuild,
+  listIdFromHash,
+  listUrl,
   shareUrl,
   shortIdFromHash,
   shortShareUrl,
   syncHash,
 } from "./share";
-import { loadBuildRemote, pullInventory, saveBuildRemote } from "./backend";
+import { createList, loadBuildRemote, pullInventory, pushChecks, saveBuildRemote } from "./backend";
+import { useSharedList } from "./useSharedList";
 import { Picker } from "./components/Picker";
-import { PlanView } from "./components/PlanView";
+import { CheckedByContext, PlanView } from "./components/PlanView";
 import { TargetList } from "./components/TargetList";
 import { CookingTab } from "./components/CookingTab";
 import { UpgradeTab } from "./components/UpgradeTab";
@@ -70,6 +73,19 @@ export default function App() {
   // over storage and survives storage refreshes. Persisted per build.
   const [overrides, setOverrides] = useState<Record<ItemKey, number>>({});
 
+  // Shared checklist mode (#l=<id>): the build is pinned and the "have" amounts
+  // are shared with everyone who has the link.
+  const [listId, setListId] = useState<string | null>(() => listIdFromHash());
+  const shared = useSharedList(listId);
+  useEffect(() => {
+    if (listId && shared.build) setBuild(shared.build);
+  }, [listId, shared.build]);
+  const sharedOverrides = useMemo(() => {
+    const o: Record<ItemKey, number> = {};
+    for (const [k, c] of Object.entries(shared.checks)) o[k] = c.n;
+    return o;
+  }, [shared.checks]);
+
   // Re-pull storage using the saved claim id, keeping overrides intact.
   async function refreshStorage() {
     if (!data) return;
@@ -100,8 +116,36 @@ export default function App() {
 
   // Keep the URL hash in sync so a refresh / copy always reflects the build.
   useEffect(() => {
+    if (listId) return; // shared lists keep their #l= link
     if (build.targets.length || build.name) syncHash(build);
-  }, [build]);
+  }, [build, listId]);
+
+  // Turn the current build into a shared checklist, seeded with your checks.
+  async function startList(): Promise<string | null> {
+    const res = await createList(build);
+    if ("error" in res) {
+      alert(res.error);
+      return null;
+    }
+    const seed = Object.entries(overrides).map(([key, n]) => ({ key, n }));
+    if (seed.length) await pushChecks(res.id, seed, shared.who.trim());
+    history.replaceState(null, "", `${location.pathname}#l=${res.id}`);
+    setListId(res.id);
+    return listUrl(res.id);
+  }
+  // Leave the shared list and keep editing a private copy of its build.
+  function leaveList() {
+    // Save the shared amounts as this build's local overrides; the per-build
+    // loader reads them back once we leave list mode.
+    try {
+      localStorage.setItem("bitforge:override:" + buildSig, JSON.stringify(sharedOverrides));
+    } catch {
+      /* ignore */
+    }
+    setOverrides({ ...sharedOverrides });
+    setListId(null);
+    syncHash(build);
+  }
 
   const plan = useMemo(
     () => (data ? planBuild(data, build, chosen) : null),
@@ -111,13 +155,14 @@ export default function App() {
 
   // Load/persist hardset overrides per build.
   useEffect(() => {
+    if (listId) return;
     try {
       const raw = localStorage.getItem("bitforge:override:" + buildSig);
       setOverrides(raw ? JSON.parse(raw) : {});
     } catch {
       setOverrides({});
     }
-  }, [buildSig]);
+  }, [buildSig, listId]);
   function setOverride(key: ItemKey, n: number | null) {
     setOverrides((o) => {
       const next = { ...o };
@@ -189,6 +234,15 @@ export default function App() {
       {tab === "planner" ? (
         <main className="layout">
           <section className="col-left">
+            {listId ? (
+              <SharedListPanel
+                data={data}
+                listId={listId}
+                build={build}
+                shared={shared}
+                onLeave={leaveList}
+              />
+            ) : (
             <div className="panel">
               <div className="panel-head">
                 <h2>Your build</h2>
@@ -209,12 +263,16 @@ export default function App() {
                 onRemove={removeTarget}
               />
               {build.targets.length > 0 && (
-                <button className="btn ghost small clear" onClick={clearBuild}>
-                  Clear build
-                </button>
+                <>
+                  <ShareListButton onShareList={startList} />
+                  <button className="btn ghost small clear" onClick={clearBuild}>
+                    Clear build
+                  </button>
+                </>
               )}
               <ImportExport build={build} onImport={setBuild} />
             </div>
+            )}
 
             <StoragePanel
               data={data}
@@ -226,20 +284,24 @@ export default function App() {
           </section>
 
           <section className="col-right">
-            {build.targets.length === 0 ? (
+            {listId && shared.status !== "ready" ? (
+              <ListStatusPanel status={shared.status} onLeave={leaveList} />
+            ) : build.targets.length === 0 ? (
               <EmptyState />
             ) : (
-              <PlanView
-                data={data}
-                plan={plan}
-                chosen={chosen}
-                onChoose={(key, idx) => setChosen((c) => ({ ...c, [key]: idx }))}
-                buildSig={buildSig}
-                storage={useStorage ? storage : null}
-                overrides={overrides}
-                onOverride={setOverride}
-                onRefresh={refreshStorage}
-              />
+              <CheckedByContext.Provider value={listId ? shared.checks : null}>
+                <PlanView
+                  data={data}
+                  plan={plan}
+                  chosen={chosen}
+                  onChoose={(key, idx) => setChosen((c) => ({ ...c, [key]: idx }))}
+                  buildSig={buildSig}
+                  storage={useStorage ? storage : null}
+                  overrides={listId ? sharedOverrides : overrides}
+                  onOverride={listId ? shared.setCheck : setOverride}
+                  onRefresh={refreshStorage}
+                />
+              </CheckedByContext.Provider>
             )}
           </section>
         </main>
@@ -358,6 +420,24 @@ function ShareBar({ build }: { build: Build }) {
       <button className="btn primary small" disabled={disabled || saving} onClick={saveShort} title="Save the build and get a short, shareable link">
         {saving ? "Saving…" : shortMsg || "Save & share"}
       </button>
+    </div>
+  );
+}
+
+function ShareListButton({ onShareList }: { onShareList: () => Promise<string | null> }) {
+  const [busy, setBusy] = useState(false);
+  async function go() {
+    setBusy(true);
+    const url = await onShareList();
+    setBusy(false);
+    if (url) await toClipboard(url);
+  }
+  return (
+    <div className="share-list">
+      <button className="btn small list-btn" disabled={busy} onClick={go}>
+        {busy ? "Creating…" : "✓ Make a shared checklist"}
+      </button>
+      <span className="hint">One link your whole crew can tick off together.</span>
     </div>
   );
 }
@@ -505,6 +585,90 @@ function StoragePanel({
   );
 }
 
+function SharedListPanel({
+  data,
+  listId,
+  build,
+  shared,
+  onLeave,
+}: {
+  data: GameData;
+  listId: string;
+  build: Build;
+  shared: ReturnType<typeof useSharedList>;
+  onLeave: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const people = useMemo(
+    () => new Set(Object.values(shared.checks).map((c) => c.by).filter(Boolean)).size,
+    [shared.checks]
+  );
+  const checked = Object.keys(shared.checks).length;
+
+  async function copy() {
+    await toClipboard(listUrl(listId));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+
+  return (
+    <div className="panel shared-list">
+      <div className="panel-head">
+        <h2>Shared checklist</h2>
+        <span className={shared.saving ? "live-dot saving" : "live-dot"} title={shared.saving ? "Saving…" : "Live: syncs every few seconds"} />
+        <div className="spacer" />
+        <button className="btn primary small" onClick={copy}>
+          {copied ? "Copied ✓" : "Copy link"}
+        </button>
+      </div>
+      <p className="hint">
+        Anyone with this link can tick items off or set how many they have. Everyone sees the same
+        progress.
+      </p>
+      {build.name && <div className="list-name">{build.name}</div>}
+      <TargetList data={data} targets={build.targets} readOnly />
+      <label className="who-row">
+        <span>Your name</span>
+        <input
+          className="search"
+          placeholder="So others can see who ticked what"
+          maxLength={24}
+          value={shared.who}
+          onChange={(e) => shared.setWho(e.target.value)}
+        />
+      </label>
+      <div className="list-stats hint">
+        {checked} {checked === 1 ? "item" : "items"} marked
+        {people > 0 && ` · ${people} ${people === 1 ? "person" : "people"}`}
+      </div>
+      <button className="btn ghost small clear" onClick={onLeave} title="Stop syncing and edit your own copy of this build">
+        Leave &amp; edit a private copy
+      </button>
+    </div>
+  );
+}
+
+function ListStatusPanel({ status, onLeave }: { status: string; onLeave: () => void }) {
+  return (
+    <div className="panel empty">
+      {status === "loading" ? (
+        <p>Loading the shared checklist…</p>
+      ) : status === "missing" ? (
+        <>
+          <h2>Checklist not found</h2>
+          <p>This shared checklist doesn't exist. Double-check the link with whoever sent it.</p>
+          <button className="btn small" onClick={onLeave}>Start a new build</button>
+        </>
+      ) : (
+        <>
+          <h2>Can't reach the server</h2>
+          <p>The shared checklist couldn't be loaded. It will retry automatically.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function EmptyState() {
   return (
     <div className="panel empty">
@@ -519,7 +683,8 @@ function EmptyState() {
         <li>Search a building (e.g. “Loom”, “Carpentry Station”) or any item.</li>
         <li>Set quantities; the totals update live.</li>
         <li>Check off materials as you gather — progress is saved on this device.</li>
-        <li>Hit <b>Copy share link</b> to send the whole plan to a friend.</li>
+        <li>Hit <b>Copy link</b> to send the whole plan to a friend.</li>
+        <li>Make a <b>Shared checklist</b> so your crew can tick items off together.</li>
       </ul>
     </div>
   );
@@ -535,7 +700,7 @@ function Footer({ data }: { data: GameData }) {
         </a>{" "}
         project · snapshot {new Date(data.generatedAt).toLocaleDateString()}
       </span>
-      <span>Not affiliated with Clockwork Labs. Builds are stored in your link, not on a server.</span>
+      <span>Not affiliated with Clockwork Labs. Builds live in your link; shared checklists are saved on the server.</span>
     </footer>
   );
 }
