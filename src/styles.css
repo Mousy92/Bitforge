@@ -710,3 +710,31 @@ input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; marg
   .bk-name { font-size: 13px; }
   .b-label { font-size: 9px; }
 }
+
+/* planner: My build / Quick list switch */
+.seg { display: inline-flex; background: var(--bg, #11141c); border: 1px solid var(--line); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button {
+  background: none; border: 0; color: var(--muted); font-family: inherit; font-size: 14px; font-weight: 600;
+  padding: 6px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap;
+}
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--amber); color: #1a1205; }
+
+/* planner: add a tier's stations */
+.station-adder { display: block; margin: 8px 0 4px; }
+.station-adder select {
+  width: 100%; background: var(--bg, #11141c); color: var(--text); border: 1px dashed var(--line);
+  border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; cursor: pointer;
+}
+.station-adder select:hover, .station-adder select:focus { border-color: var(--amber); outline: none; }
+
+/* planner search row: let the search box shrink so Filters stays inside the panel */
+.picker-row .search { min-width: 0; }
+.picker-row > * { flex-shrink: 1; }
+.picker-row .qty-pick, .picker-row .filter-btn { flex-shrink: 0; }
+.qty-pick input { width: 40px; }
+.sharebar .btn { white-space: nowrap; }
+@media (max-width: 440px) {
+  .seg button { padding: 6px 9px; font-size: 13px; }
+  .panel-head:has(.seg) { flex-wrap: wrap; }
+}

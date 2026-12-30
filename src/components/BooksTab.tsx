@@ -188,7 +188,7 @@ export function BooksTab({
           <p className="hint">
             {storage
               ? "Have amounts come from your pulled claim storage. Anything you have also takes what goes into it off the list."
-              : "Pull your claim storage on the Build Planner tab (My storage) and the Have column fills in here, taking what you already have off every list."}
+              : "Pull your claim storage on the Planner tab (My storage) and the Have column fills in here, taking what you already have off every list."}
           </p>
         </div>
       </section>

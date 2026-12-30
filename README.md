@@ -36,6 +36,10 @@ Tailoring     5  Rough Spool Of Thread @ Tailoring Station
 - **Progress tracking** — check things off as you gather; saved per build on your device.
 - **Shareable link** — the full build is compressed into the URL. Also exports a short code.
 - **Copy as text** for pasting into Discord.
+- **Planner** — one tab with two lists: **My build** (kept in the link, shareable,
+  can become a shared checklist) and a **Quick list** scratch pad kept on this
+  device. **Add a tier's stations** drops one of each crafting station for a tier
+  into either list (this replaces the old Quick Craft and Upgrade Planner tabs).
 - **Upgrade Books** — what the Settlement Research codexes for a town upgrade need, one
   book per tier (town T(n) takes the T(n-1) books), for however many codexes you need.
   Each book shows need / have / still need for the Scholar items (ink, pages, journals,
@@ -108,9 +112,6 @@ Netlify / Vercel use the same `npm run build` → `dist` settings. Or just run
 
 ## Roadmap
 
-- **Upgrade Planner tab** — pick a target tier/level, drop in the stations you
-  want, and front-load the **research books** needed first, then roll up the
-  station build materials (same by-profession view).
 - Optional live inventory via the [Bitjita API](https://bitjita.com/docs/api) to
   subtract what you already have.
 - Optional short links (needs a tiny backend) on top of the link-encoded builds.
