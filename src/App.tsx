@@ -19,22 +19,70 @@ import { Picker } from "./components/Picker";
 import { CheckedByContext, PlanView } from "./components/PlanView";
 import { TargetList } from "./components/TargetList";
 import { CookingTab } from "./components/CookingTab";
-import { UpgradeTab } from "./components/UpgradeTab";
+import { StationAdder } from "./components/StationAdder";
 import { BooksTab } from "./components/BooksTab";
 import { GearTab } from "./components/GearTab";
 import { CalcTab } from "./components/CalcTab";
-import { QuickTab } from "./components/QuickTab";
 import { GatherTab } from "./components/GatherTab";
 import { MarketTab } from "./components/MarketTab";
 
-type Tab = "planner" | "quick" | "cooking" | "upgrade" | "books" | "gear" | "calc" | "gather" | "market";
+type Tab = "planner" | "cooking" | "books" | "gear" | "calc" | "gather" | "market";
+type ListMode = "build" | "quick";
+// A link someone sent (or a new one pasted in) opens the planner on "My build".
+// Your own build also lives in the hash, so compare with the hash we last wrote.
+const LASTHASH_LS = "bitforge:lasthash";
+function openedNewLink(): boolean {
+  if (/[#&]l=/.test(location.hash)) return true;
+  if (!/[#&][bs]=/.test(location.hash)) return false;
+  try {
+    return localStorage.getItem(LASTHASH_LS) !== location.hash;
+  } catch {
+    return true;
+  }
+}
+const OPENED_LINK = openedNewLink();
+const SCRATCH_LS = "bitforge:scratch";
 
 export default function App() {
   const [data, setData] = useState<GameData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   // Upgrade Books is the home tab; build, short and shared-checklist links open the planner.
-  const [tab, setTab] = useState<Tab>(() => (/[#&][bsl]=/.test(location.hash) ? "planner" : "books"));
+  const [tab, setTab] = useState<Tab>(() => (OPENED_LINK ? "planner" : "books"));
   const [build, setBuild] = useState<Build>(() => buildFromHash() || emptyBuild());
+  // The planner has two lists: "My build" (saved in the link, shareable) and a
+  // "Quick list" scratch pad that's kept on this device only.
+  const [scratch, setScratch] = useState<Build>(() => {
+    try {
+      const r = localStorage.getItem(SCRATCH_LS);
+      if (r) return JSON.parse(r) as Build;
+    } catch {
+      /* ignore */
+    }
+    return emptyBuild();
+  });
+  const [mode, setModeState] = useState<ListMode>(() => {
+    if (OPENED_LINK) return "build";
+    try {
+      return localStorage.getItem("bitforge:listmode") === "quick" ? "quick" : "build";
+    } catch {
+      return "build";
+    }
+  });
+  function setMode(m: ListMode) {
+    setModeState(m);
+    try {
+      localStorage.setItem("bitforge:listmode", m);
+    } catch {
+      /* ignore */
+    }
+  }
+  useEffect(() => {
+    try {
+      localStorage.setItem(SCRATCH_LS, JSON.stringify(scratch));
+    } catch {
+      /* ignore */
+    }
+  }, [scratch]);
   // chosen recipe index per item key (when multiple recipes exist)
   const [chosen, setChosen] = useState<Record<ItemKey, number>>({});
   // pulled claim storage (canonical keys -> qty), and whether to subtract it.
@@ -79,6 +127,9 @@ export default function App() {
   // are shared with everyone who has the link.
   const [listId, setListId] = useState<string | null>(() => listIdFromHash());
   const shared = useSharedList(listId);
+  const quick = mode === "quick" && !listId;
+  const active = quick ? scratch : build;
+  const setActive = quick ? setScratch : setBuild;
   useEffect(() => {
     if (listId && shared.build) setBuild(shared.build);
   }, [listId, shared.build]);
@@ -120,6 +171,11 @@ export default function App() {
   useEffect(() => {
     if (listId) return; // shared lists keep their #l= link
     if (build.targets.length || build.name) syncHash(build);
+    try {
+      localStorage.setItem(LASTHASH_LS, location.hash);
+    } catch {
+      /* ignore */
+    }
   }, [build, listId]);
 
   // Turn the current build into a shared checklist, seeded with your checks.
@@ -140,7 +196,7 @@ export default function App() {
     // Save the shared amounts as this build's local overrides; the per-build
     // loader reads them back once we leave list mode.
     try {
-      localStorage.setItem("bitforge:override:" + buildSig, JSON.stringify(sharedOverrides));
+      localStorage.setItem("bitforge:override:" + mainSig, JSON.stringify(sharedOverrides));
     } catch {
       /* ignore */
     }
@@ -150,10 +206,12 @@ export default function App() {
   }
 
   const plan = useMemo(
-    () => (data ? planBuild(data, build, chosen) : null),
-    [data, build, chosen]
+    () => (data ? planBuild(data, active, chosen) : null),
+    [data, active, chosen]
   );
-  const buildSig = useBuildSig(build);
+  const mainSig = useBuildSig(build);
+  const scratchSig = "scratch:" + useBuildSig(scratch);
+  const buildSig = quick ? scratchSig : mainSig;
 
   // Load/persist hardset overrides per build.
   useEffect(() => {
@@ -180,7 +238,7 @@ export default function App() {
   }
 
   function addTarget(t: Target) {
-    setBuild((b) => {
+    setActive((b) => {
       const id = targetId(t);
       const existing = b.targets.find((x) => targetId(x) === id);
       if (existing) {
@@ -194,16 +252,28 @@ export default function App() {
       return { ...b, targets: [...b.targets, t] };
     });
   }
+  // Add several targets, skipping any already on the list (used for a tier's stations).
+  function addMissing(ts: Target[]) {
+    setActive((b) => {
+      const have = new Set(b.targets.map(targetId));
+      return { ...b, targets: [...b.targets, ...ts.filter((t) => !have.has(targetId(t)))] };
+    });
+  }
   function setQty(id: string, q: number) {
-    setBuild((b) => ({
+    setActive((b) => ({
       ...b,
       targets: b.targets.map((x) => (targetId(x) === id ? { ...x, q: Math.max(0, q) } : x)),
     }));
   }
   function removeTarget(id: string) {
-    setBuild((b) => ({ ...b, targets: b.targets.filter((x) => targetId(x) !== id) }));
+    setActive((b) => ({ ...b, targets: b.targets.filter((x) => targetId(x) !== id) }));
   }
   function clearBuild() {
+    if (quick) {
+      if (scratch.targets.length && !confirm("Clear the quick list?")) return;
+      setScratch(emptyBuild());
+      return;
+    }
     if (build.targets.length && !confirm("Clear the whole build?")) return;
     setBuild(emptyBuild());
     history.replaceState(null, "", location.pathname);
@@ -247,32 +317,47 @@ export default function App() {
             ) : (
             <div className="panel">
               <div className="panel-head">
-                <h2>Your build</h2>
+                <div className="seg" role="tablist" aria-label="Which list">
+                  <button role="tab" aria-selected={!quick} className={!quick ? "on" : ""} onClick={() => setMode("build")}>
+                    My build{build.targets.length ? ` · ${build.targets.length}` : ""}
+                  </button>
+                  <button role="tab" aria-selected={quick} className={quick ? "on" : ""} onClick={() => setMode("quick")}>
+                    Quick list{scratch.targets.length ? ` · ${scratch.targets.length}` : ""}
+                  </button>
+                </div>
                 <div className="spacer" />
-                <ShareBar build={build} />
+                {!quick && <ShareBar build={build} />}
               </div>
-              <input
-                className="build-name"
-                placeholder="Name this build (optional)…"
-                value={build.name}
-                onChange={(e) => setBuild((b) => ({ ...b, name: e.target.value }))}
-              />
+              {quick ? (
+                <p className="hint">
+                  A scratch pad for something you're making right now. It stays on this device and
+                  isn't part of your build or its links.
+                </p>
+              ) : (
+                <input
+                  className="build-name"
+                  placeholder="Name this build (optional)…"
+                  value={build.name}
+                  onChange={(e) => setBuild((b) => ({ ...b, name: e.target.value }))}
+                />
+              )}
               <Picker data={data} onAdd={addTarget} />
+              <StationAdder data={data} onAdd={addMissing} />
               <TargetList
                 data={data}
-                targets={build.targets}
+                targets={active.targets}
                 onQty={setQty}
                 onRemove={removeTarget}
               />
-              {build.targets.length > 0 && (
+              {active.targets.length > 0 && (
                 <>
-                  <ShareListButton onShareList={startList} />
+                  {!quick && <ShareListButton onShareList={startList} />}
                   <button className="btn ghost small clear" onClick={clearBuild}>
-                    Clear build
+                    {quick ? "Clear quick list" : "Clear build"}
                   </button>
                 </>
               )}
-              <ImportExport build={build} onImport={setBuild} />
+              {!quick && <ImportExport build={build} onImport={setBuild} />}
             </div>
             )}
 
@@ -288,7 +373,7 @@ export default function App() {
           <section className="col-right">
             {listId && shared.status !== "ready" ? (
               <ListStatusPanel status={shared.status} onLeave={leaveList} />
-            ) : build.targets.length === 0 ? (
+            ) : active.targets.length === 0 ? (
               <EmptyState />
             ) : (
               <CheckedByContext.Provider value={listId ? shared.checks : null}>
@@ -307,12 +392,8 @@ export default function App() {
             )}
           </section>
         </main>
-      ) : tab === "quick" ? (
-        <QuickTab data={data} storage={useStorage ? storage : null} onRefresh={refreshStorage} />
       ) : tab === "cooking" ? (
         <CookingTab data={data} />
-      ) : tab === "upgrade" ? (
-        <UpgradeTab data={data} storage={useStorage ? storage : null} onRefresh={refreshStorage} />
       ) : tab === "books" ? (
         <BooksTab data={data} storage={useStorage ? storage : null} onRefresh={refreshStorage} />
       ) : tab === "gear" ? (
@@ -353,16 +434,10 @@ function Header({
           Upgrade Books
         </button>
         <button className={tab === "planner" ? "tab active" : "tab"} onClick={() => setTab("planner")}>
-          Build Planner
-        </button>
-        <button className={tab === "quick" ? "tab active" : "tab"} onClick={() => setTab("quick")}>
-          Quick Craft
+          Planner
         </button>
         <button className={tab === "cooking" ? "tab active" : "tab"} onClick={() => setTab("cooking")}>
           Cooking
-        </button>
-        <button className={tab === "upgrade" ? "tab active" : "tab"} onClick={() => setTab("upgrade")}>
-          Upgrade Planner
         </button>
         <button className={tab === "gear" ? "tab active" : "tab"} onClick={() => setTab("gear")}>
           Gear Tracker
@@ -688,6 +763,8 @@ function EmptyState() {
       </p>
       <ul className="tips">
         <li>Search a building (e.g. “Loom”, “Carpentry Station”) or any item.</li>
+        <li>Upgrading? <b>Add a tier's stations</b> drops in one of each station for that tier.</li>
+        <li>Just crafting something quick? Switch to the <b>Quick list</b>; it won't touch your build.</li>
         <li>Set quantities; the totals update live.</li>
         <li>Check off materials as you gather — progress is saved on this device.</li>
         <li>Hit <b>Copy link</b> to send the whole plan to a friend.</li>
