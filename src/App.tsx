@@ -32,7 +32,8 @@ type Tab = "planner" | "quick" | "cooking" | "upgrade" | "books" | "gear" | "cal
 export default function App() {
   const [data, setData] = useState<GameData | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("planner");
+  // Upgrade Books is the home tab; build, short and shared-checklist links open the planner.
+  const [tab, setTab] = useState<Tab>(() => (/[#&][bsl]=/.test(location.hash) ? "planner" : "books"));
   const [build, setBuild] = useState<Build>(() => buildFromHash() || emptyBuild());
   // chosen recipe index per item key (when multiple recipes exist)
   const [chosen, setChosen] = useState<Record<ItemKey, number>>({});
@@ -348,6 +349,9 @@ function Header({
         </div>
       </div>
       <nav className="tabs">
+        <button className={tab === "books" ? "tab active" : "tab"} onClick={() => setTab("books")}>
+          Upgrade Books
+        </button>
         <button className={tab === "planner" ? "tab active" : "tab"} onClick={() => setTab("planner")}>
           Build Planner
         </button>
@@ -359,9 +363,6 @@ function Header({
         </button>
         <button className={tab === "upgrade" ? "tab active" : "tab"} onClick={() => setTab("upgrade")}>
           Upgrade Planner
-        </button>
-        <button className={tab === "books" ? "tab active" : "tab"} onClick={() => setTab("books")}>
-          Upgrade Books
         </button>
         <button className={tab === "gear" ? "tab active" : "tab"} onClick={() => setTab("gear")}>
           Gear Tracker
